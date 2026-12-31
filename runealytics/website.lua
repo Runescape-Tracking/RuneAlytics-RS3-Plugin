@@ -57,7 +57,7 @@ function website.link(name, code, now)
         if status == 200 and token then
             store.setToken(name, token)
             website.retryAt = 0
-            website.message = "Linked. Your XP is saved on the website."
+            website.message = "Linked. XP is saved."
         elseif status >= 400 and status < 500 then
             website.message = json.field(answer, "message") or "That did not work. Try again."
         else

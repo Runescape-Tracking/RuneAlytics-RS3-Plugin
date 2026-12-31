@@ -26,7 +26,7 @@ test("XP and XP per hour are tracked without a link, and nothing is sent", funct
     game.login("Zezima", { [MINING] = 50000 })
     game.openPanel()
     game.gain(MINING, 1000); game.run(119.4); game.gain(MINING, 2000); game.run(5)
-    has(game.text(), "Zezima"); has(game.text(), "XP gained: 3000"); has(game.text(), "Mining: 3000"); has(game.text(), "/h")
+    has(game.text(), "Zezima"); has(game.text(), "\n3000 XP"); has(game.text(), "Mining 3000"); has(game.text(), "/h")
     is(#game.requests, 0)
 end)
 
@@ -37,7 +37,7 @@ test("the XP you log in with, and XP from elsewhere, is not a gain", function()
     game.xp[MINING] = game.xp[MINING] + 70000 -- on mobile
     game.state(30); game.run(2)
     game.gain(MINING, 50); game.openPanel()
-    has(game.text(), "XP gained: 150")
+    has(game.text(), "\n150 XP")
 end)
 
 test("logging out through a loading screen also forgets the XP", function()
@@ -45,13 +45,13 @@ test("logging out through a loading screen also forgets the XP", function()
     game.state(40); game.state(20); game.run(5)
     game.xp[MINING] = 90000
     game.state(30); game.run(2); game.openPanel()
-    has(game.text(), "XP gained: 0")
+    has(game.text(), "\n0 XP")
 end)
 
 test("skills that arrive late after logging in are not a gain", function()
     game.name = "Zezima"; game.xp = {}; game.state(30); game.run(3)
     game.xp = { [HP] = 1154, [MINING] = 50000 }; game.run(3); game.openPanel()
-    has(game.text(), "XP gained: 0")
+    has(game.text(), "\n0 XP")
 end)
 
 test("linking sends the code and the name, and saves the login for that character", function()
@@ -60,7 +60,7 @@ test("linking sends the code and the name, and saves the login for that characte
     game.openPanel(); game.type(" abcd2345 "); game.press("Link")
     local r = game.requests[1]
     is(r.base .. r.path, "https://runealytics.com/api/rs3/plugin/link")
-    is(r.body, '{"name":"Iron Bob","verification_code":"ABCD2345","version":"0.1.1"}')
+    is(r.body, '{"name":"Iron Bob","verification_code":"ABCD2345","version":"0.1.2"}')
     is(game.db["token:iron bob"], "secret")
     has(game.text(), "Linked."); has(game.text(), "[Unlink]"); hasNot(game.text(), "[Link]")
 end)
@@ -121,7 +121,7 @@ test("characters on one computer stay apart", function()
     game.state(20); game.login("Durial321", { [MINING] = 1000 })
     game.server = answer(200); game.gain(MINING, 5); game.run(200)
     is(#game.requests, 0) -- Durial321 is not linked, and Zezima's session waits
-    game.openPanel(); has(game.text(), "XP gained: 5"); has(game.text(), "[Link]")
+    game.openPanel(); has(game.text(), "\n5 XP"); has(game.text(), "[Link]")
     game.state(20); game.login("Zezima", { [MINING] = 50700 }); game.run(5)
     has(game.requests[1].body, '"gained":700'); is(game.requests[1].headers.Authorization, "Bearer secretZezima")
 end)
@@ -137,7 +137,7 @@ end)
 test("a link that ended on the website stops the sending and keeps tracking", function()
     game.login("Zezima", { [MINING] = 50000 }); link(); game.server = answer(401, '{"ok":false,"message":"This game is no longer linked."}')
     game.run(60); game.gain(MINING, 700); game.run(300)
-    is(#game.requests, 1); game.openPanel(); has(game.text(), "no longer linked"); has(game.text(), "XP gained: 700"); has(game.text(), "[Link]")
+    is(#game.requests, 1); game.openPanel(); has(game.text(), "no longer linked"); has(game.text(), "\n700 XP"); has(game.text(), "[Link]")
 end)
 
 test("a session the website can never read is not sent forever", function()
@@ -159,15 +159,31 @@ end)
 
 test("a long break starts a new session, a short one does not count as training", function()
     game.login("Zezima", { [MINING] = 50000 }); game.gain(MINING, 100); game.run(1200); game.gain(MINING, 100); game.openPanel()
-    has(game.text(), "XP gained: 200"); has(game.text(), "Training time: 5 min")
-    game.run(1900); game.gain(MINING, 30); game.openPanel(); has(game.text(), "XP gained: 30"); is(savedSessions(), 1)
+    has(game.text(), "\n200 XP"); has(game.text(), "5 min of training")
+    game.run(1900); game.gain(MINING, 30); game.openPanel(); has(game.text(), "\n30 XP"); is(savedSessions(), 1)
 end)
 
-test("the code box and every button fit in the window the game opens at first", function()
-    local function low(kind) local y = 0; for _, c in ipairs(game.components) do if c.kind ~= kind and not c.hidden then y = math.max(y, c.y + c.h) end end; return y end
-    game.login("Zezima", { [MINING] = 50000 }); game.gain(MINING, 700); game.openPanel()
-    assert(low("text") <= 240, "too low: " .. low("text")); has(game.text(), "[Link]"); has(game.text(), "Get a code")
-    link(); game.openPanel(); assert(low("text") <= 240); has(game.text(), "[Unlink]"); has(game.text(), "[New session]")
+test("in the window the game opens at first, everything but the skills fits and nothing overlaps", function()
+    local function check(what)
+        local solid = {}
+        for _, c in ipairs(game.components) do
+            if not c.hidden and c.kind ~= "rectangle" then
+                assert(c.x >= 0 and c.x + c.w <= 200, what .. ": too wide")
+                if c.kind == "button" or c.kind == "input" then assert(c.y + c.h <= 245, what .. ": below the window at " .. c.y + c.h) end
+                if c.content ~= "" or c.kind == "button" then solid[#solid + 1] = c end
+            end
+        end
+        for i, a in ipairs(solid) do for j = i + 1, #solid do
+            local b = solid[j]
+            local sameRow = a.kind == "text" and b.kind == "text" and a.y == b.y and a.right ~= b.right
+            assert(sameRow or a.y + a.h <= b.y or b.y + b.h <= a.y or a.x + a.w <= b.x or b.x + b.w <= a.x, what .. ": '" .. (a.content or "") .. "' and '" .. (b.content or "") .. "' overlap")
+        end end
+    end
+    game.login("Zezima", { [MINING] = 50000 }); game.gain(MINING, 700); game.gain(HP, 300); game.openPanel()
+    check("not linked"); has(game.text(), "[Link] [New session]"); has(game.text(), "Get your code"); has(game.text(), "Zezima 0.1.2")
+    game.server = answer(403, '{"ok":false,"message":"That code is wrong or too old. Get a new one on runealytics.com."}'); game.type("WRONG222"); game.press("Link"); check("wrong code")
+    link(); game.openPanel(); check("linked"); has(game.text(), "[Unlink] [New session]")
+    game.permission = false; game.openPanel(); check("no web access")
 end)
 
 test("the code box appears as soon as web access is allowed, with the panel open", function()
@@ -177,7 +193,7 @@ end)
 
 test("closing the panel is harmless and it opens again", function()
     game.login("Zezima", { [MINING] = 50000 }); game.openPanel(); game.closePanel(); game.gain(MINING, 9); game.run(5)
-    game.openPanel(); has(game.text(), "XP gained: 9")
+    game.openPanel(); has(game.text(), "\n9 XP")
 end)
 
 test("no more than 50 sessions are kept on the computer", function()

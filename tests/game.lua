@@ -55,15 +55,17 @@ id = { Font = strict("Font", { MUSEO_SANS_15PT_REGULAR = 1 }), StyleSheet = stri
 local function component(kind) return { new = function(parent)
     assert(parent == game.layer)
     local real = { kind = kind, hidden = false, content = "" }
-    function real:SetPos(x, y) self.y = y end
-    function real:SetSize(_, h) self.h = h end
+    -- x, y, w and h as they come out in the window the game opens at first.
+    function real:SetPos(x, y, px) self.x = x + 200 * (px or 0); self.y = y end
+    function real:SetSize(w, h, pw) self.w = w + 200 * (pw or 0); self.h = h end
+    function real:AlignTo(h) self.right = h == 2 end
     function real:Setup() end
     function real:Subscribe(_, fn) self.press = fn end
     local c = setmetatable({}, { __index = real, __newindex = function(_, k, v) if real.gone then error("component is gone") end; real[k] = v end })
     game.components[#game.components + 1] = real
     return c
 end } end
-ui = strict("ui", { Text = component("text"), Button = component("button"), InputField = component("input"),
+ui = strict("ui", { Text = component("text"), Rectangle = component("rectangle"), AlignMode = strict("AlignMode", { TOPLEFT = 0, CENTRE = 1, BOTTOMRIGHT = 2, JUSTIFY = 3 }), Button = component("button"), InputField = component("input"),
     Hook = strict("Hook", { ONBUTTONPRESSED = 1 }), TextContentVisibilityMode = strict("V", { VISIBLE = 1 }), InputFieldFilterMode = strict("F", { ALPHANUMERIC = 1 }) })
 
 function game.fire(e, payload) handlers[e](payload) end
@@ -83,7 +85,18 @@ function game.login(name, xp) game.name = name; game.xp = { [3] = 1154, [14] = 0
 function game.gain(skill, n) game.xp[skill] = (game.xp[skill] or 0) + n; game.run(0.6) end
 function game.openPanel() game.closePanel(); game.layer = {}; game.fire("ContentLayerReady", { component = game.layer }) end
 function game.closePanel() for _, c in ipairs(game.components) do c.gone = true end; game.components = {} end
-function game.text() local t = {}; for _, c in ipairs(game.components) do if not c.hidden then t[#t + 1] = c.kind == "button" and "[" .. c.label .. "]" or c.content end end; return table.concat(t, "\n") end
+-- What the player reads, one row per line.
+function game.text()
+    local rows = {}
+    for i, c in ipairs(game.components) do
+        local t = c.kind == "button" and "[" .. c.label .. "]" or c.content
+        if not c.hidden and c.kind ~= "rectangle" and t ~= "" then rows[#rows + 1] = { y = c.y, x = c.right and 999 or c.x, i = i, t = t } end
+    end
+    table.sort(rows, function(a, b) if a.y ~= b.y then return a.y < b.y elseif a.x ~= b.x then return a.x < b.x end return a.i < b.i end)
+    local t = ""
+    for i, r in ipairs(rows) do t = t .. (i == 1 and "" or rows[i - 1].y == r.y and " " or "\n") .. r.t end
+    return t
+end
 function game.press(label) for _, c in ipairs(game.components) do if c.label == label and not c.hidden then c.press(c); return end end error("no button " .. label) end
 function game.type(t) for _, c in ipairs(game.components) do if c.kind == "input" then c.content = t end end end
 
