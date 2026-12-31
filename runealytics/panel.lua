@@ -110,15 +110,7 @@ end
 -- Fills the empty layer the game gives us each time the panel opens.
 function panel.open(parent, actions)
     local new = { skills = {} }
-    local y = GAP
-    new.title = text(parent, WHITE, MARGIN)
-    new.title:SetPos(MARGIN, y)
-    -- Shows at a glance which version the game is really running.
-    new.version = text(parent, GREY, MARGIN, true)
-    new.version:SetPos(MARGIN, y)
-    new.version.content = settings.version
-    y = y + LINE + 2
-
+    local y = MARGIN
     local inset = MARGIN + GAP
     new.card = block(parent, CARD, 2 * LINE + GAP)
     new.card:SetPos(MARGIN, y)
@@ -128,6 +120,10 @@ function panel.open(parent, actions)
     new.rate:SetPos(inset, y + 3)
     new.time = text(parent, GREY, inset)
     new.time:SetPos(inset, y + 3 + LINE)
+    -- Shows at a glance which version the game is really running.
+    new.version = text(parent, GREY, inset, true)
+    new.version:SetPos(inset, y + 3 + LINE)
+    new.version.content = settings.version
     y = y + 2 * LINE + 2 * GAP
 
     new.status = text(parent, GREY, MARGIN)
@@ -175,10 +171,9 @@ local function show(view)
     if parts.showCode ~= showCode or parts.lines ~= lines then
         place(lines, showCode)
     end
-    parts.title.content = view.name or "Log in to start"
     parts.total.content = short(view.gained) .. " XP"
     parts.rate.content = rate(view.perHour)
-    parts.time.content = duration(view.active) .. " of training"
+    parts.time.content = view.playing and duration(view.active) .. " of training" or "Log in to start"
     parts.status.content = view.status
     parts.code.hidden = not showCode
     parts.link.hidden = not showCode

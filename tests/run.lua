@@ -26,7 +26,7 @@ test("XP and XP per hour are tracked without a link, and nothing is sent", funct
     game.login("Zezima", { [MINING] = 50000 })
     game.openPanel()
     game.gain(MINING, 1000); game.run(119.4); game.gain(MINING, 2000); game.run(5)
-    has(game.text(), "Zezima"); has(game.text(), "\n3000 XP"); has(game.text(), "Mining 3000"); has(game.text(), "/h")
+    has(game.text(), "\n3000 XP"); has(game.text(), "Mining 3000"); has(game.text(), "/h")
     is(#game.requests, 0)
 end)
 
@@ -60,7 +60,7 @@ test("linking sends the code and the name, and saves the login for that characte
     game.openPanel(); game.type(" abcd2345 "); game.press("Link")
     local r = game.requests[1]
     is(r.base .. r.path, "https://runealytics.com/api/rs3/plugin/link")
-    is(r.body, '{"name":"Iron Bob","verification_code":"ABCD2345","version":"0.1.2"}')
+    is(r.body, '{"name":"Iron Bob","verification_code":"ABCD2345","version":"0.1.3"}')
     is(game.db["token:iron bob"], "secret")
     has(game.text(), "Linked."); has(game.text(), "[Unlink]"); hasNot(game.text(), "[Link]")
 end)
@@ -180,7 +180,7 @@ test("in the window the game opens at first, everything but the skills fits and 
         end end
     end
     game.login("Zezima", { [MINING] = 50000 }); game.gain(MINING, 700); game.gain(HP, 300); game.openPanel()
-    check("not linked"); has(game.text(), "[Link] [New session]"); has(game.text(), "Get your code"); has(game.text(), "Zezima 0.1.2")
+    check("not linked"); has(game.text(), "[Link] [New session]"); has(game.text(), "Get your code"); has(game.text(), "of training 0.1.3"); hasNot(game.text(), "Zezima")
     game.server = answer(403, '{"ok":false,"message":"That code is wrong or too old. Get a new one on runealytics.com."}'); game.type("WRONG222"); game.press("Link"); check("wrong code")
     link(); game.openPanel(); check("linked"); has(game.text(), "[Unlink] [New session]")
     game.permission = false; game.openPanel(); check("no web access")

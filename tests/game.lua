@@ -93,7 +93,7 @@ function game.text()
         if not c.hidden and c.kind ~= "rectangle" and t ~= "" then rows[#rows + 1] = { y = c.y, x = c.right and 999 or c.x, i = i, t = t } end
     end
     table.sort(rows, function(a, b) if a.y ~= b.y then return a.y < b.y elseif a.x ~= b.x then return a.x < b.x end return a.i < b.i end)
-    local t = ""
+    local t = "\n"
     for i, r in ipairs(rows) do t = t .. (i == 1 and "" or rows[i - 1].y == r.y and " " or "\n") .. r.t end
     return t
 end

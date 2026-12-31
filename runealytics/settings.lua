@@ -1,7 +1,7 @@
 -- Every number the plugin uses, in one place. Times are in seconds.
 return {
     -- The same as "version" in plugin.json.
-    version = "0.1.2",
+    version = "0.1.3",
 
     -- true while developing on Jagex's test worlds: the website then shows the XP
     -- as a test and leaves it out of all totals. Set to false for a release.

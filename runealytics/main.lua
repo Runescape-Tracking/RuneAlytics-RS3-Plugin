@@ -141,7 +141,7 @@ local function refreshPanel()
     local gained = tracker.session and tracker.session.gained or 0
     local linked = name ~= nil and store.token(name) ~= nil
     panel.refresh({
-        name = name,
+        playing = name ~= nil,
         gained = gained,
         perHour = tracker:perHour(gained, now),
         active = tracker:activeTime(now),

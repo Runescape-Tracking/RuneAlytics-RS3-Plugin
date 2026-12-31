@@ -16,7 +16,7 @@ Plugins that are not approved yet only run on Jagex's test worlds. Nothing you d
 
 | Do this | It should |
 |---|---|
-| Open the panel | show the new version number at the top right, your character's name, and fit in the window |
+| Open the panel | show the new version number next to the training time, and fit in the window |
 | Train any skill, or type `!skilladdxp mining 1000` | show exactly that gain (1000, not 100 or 10000) |
 | Get a code on runealytics.com/rs3/plugin, type it in the panel and press Link | say "Linked" |
 | Wait a minute after gaining XP | show the session on the website, marked "Test world" |
