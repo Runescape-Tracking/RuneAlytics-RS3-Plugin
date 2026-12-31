@@ -194,7 +194,7 @@ test("in every window everything fits, nothing overlaps, and a bigger one shows 
     game.login("Zezima", { [MINING] = 50000 }); game.openPanel(); check("nothing trained"); has(game.text(), "Train a skill"); hasNot(game.text(), "Zezima")
     for s = 0, 9 do game.gain(s, 700 - s) end; game.run(90)
     for _, size in ipairs({ { 200, 250 }, { 260, 420 }, { 400, 700 } }) do
-        game.width, game.height = size[1], size[2]; game.permission = true; game.server = nil; game.db["token:zezima"] = nil; game.run(200)
+        game.width, game.height = size[1], size[2]; game.permission = true; game.server = nil; game.db["token:zezima"] = nil; require("website").message = nil; game.run(200)
         game.openPanel(); check("not linked"); has(game.text(), "[Link]"); has(game.text(), "[New session]"); has(game.text(), "Get your code"); has(game.text(), " 0.2.0")
         game.server = answer(403, '{"ok":false,"message":"That code is wrong or too old. Get a new one on runealytics.com."}'); game.type("WRONG222"); game.press("Link"); check("wrong code")
         link(); game.openPanel(); check("linked"); has(game.text(), "[New session] [Unlink]")
