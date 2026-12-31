@@ -35,6 +35,8 @@ local saved = {}         -- finished sessions of this character the website does
 local changed = false    -- the running session has XP that is not saved yet
 local unsent = false     -- the running session has XP that is not sent yet
 local lastSave, lastSend = 0, 0
+local lastHeartbeat = nil -- when the website last heard that "name" is playing; nil when it is not
+local inGame = true       -- false on the login screen and in the lobby
 
 -- The name as the website knows it: no colour tags, and normal spaces.
 local function characterName()
@@ -67,7 +69,22 @@ local function keep(session)
     changed, unsent = false, false
 end
 
+-- The website shows the character as online while this keeps coming.
+local function heartbeat()
+    if inGame and (not lastHeartbeat or now - lastHeartbeat >= settings.heartbeatEvery) and website.heartbeat(name, true) then
+        lastHeartbeat = now
+    end
+end
+
+local function stopHeartbeat()
+    if name and lastHeartbeat then
+        website.heartbeat(name, false)
+    end
+    lastHeartbeat = nil
+end
+
 local function switchCharacter(newName)
+    stopHeartbeat()
     keep(tracker:finish())
     name = newName
     tracker = Tracker.new()
@@ -174,6 +191,7 @@ end
 function actions.unlink()
     if name then
         website.unlink(name, now)
+        lastHeartbeat = nil
     end
     refreshPanel()
 end
@@ -203,10 +221,16 @@ Event.ServerLogic.Subscribe("runealyticsXp", function()
     if now - lastSave >= settings.saveEvery then
         saveRunning()
     end
+    heartbeat()
     sendNext()
 end)
 
 Event.GameStateChanged.Subscribe("runealyticsState", function(event)
+    -- Switching worlds or a short connection loss is not logging out.
+    inGame = event.newState ~= GameState.LOGINSCREEN and event.newState ~= GameState.LOBBY
+    if not inGame then
+        stopHeartbeat()
+    end
     if event.newState ~= GameState.GAME and event.newState ~= GameState.LOADING then
         saveRunning()
         -- XP gained while away is not part of the session.

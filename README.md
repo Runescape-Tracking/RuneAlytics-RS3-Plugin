@@ -7,4 +7,4 @@ Tracks the XP you gain, with XP per hour for each skill, and can save your train
 - `docs/test-in-game.md`: trying it on Jagex's test worlds.
 - `docs/release.md`: what has to be ready before it is submitted to mod.io.
 
-What is sent, and only after a player links: the character's name, the XP gained and total XP of each trained skill, how long and when they trained, and the plugin's version. Nothing about other players.
+What is sent, and only after a player links: the character's name, the XP gained and total XP of each trained skill, how long and when they trained, whether that character is playing now, and the plugin's version. Nothing about other players.

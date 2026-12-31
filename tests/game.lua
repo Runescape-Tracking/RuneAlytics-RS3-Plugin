@@ -1,6 +1,6 @@
 -- A stand-in for the game, written from developer.runescape.com/rs. It has only what
 -- the plugin uses, and fails loudly when the plugin uses something undocumented.
-local game = { name = "Zezima", loggedIn = false, xp = {}, permission = true, db = {}, clock = 1800000000, requests = {}, components = {}, width = 200, height = 250 }
+local game = { name = "Zezima", loggedIn = false, xp = {}, permission = true, db = {}, beats = {}, clock = 1800000000, requests = {}, components = {}, width = 200, height = 250 }
 
 local function strict(label, t)
     return setmetatable(t, { __index = function(_, k) error(label .. "." .. tostring(k) .. " is not in the documentation", 2) end })
@@ -47,7 +47,10 @@ PersistentDB = strict("PersistentDB", {
 HTTPRequest = strict("HTTPRequest", { new = function(base, path)
     local r = { base = base, path = path, headers = {}, responseCode = 0, data = "" }
     function r:AddHeader(k, v) self.headers[k] = v end
-    function r:Post(body, done) assert(game.permission, "no permission"); self.body = body; self.done = done; game.requests[#game.requests + 1] = self
+    function r:Post(body, done) assert(game.permission, "no permission"); self.body = body; self.done = done
+        -- Heartbeats apart, so that every other test counts only what it is about.
+        if path:find("heartbeat", 1, true) then game.beats[#game.beats + 1] = self; if game.heart then game.heart(self) end; return end
+        game.requests[#game.requests + 1] = self
         if game.server then game.server(self) end end
     return r
 end })
@@ -121,8 +124,8 @@ function game.type(t) for _, c in ipairs(game.components) do if c.kind == "input
 function game.start()
     os.time = function() return game.clock end
     for m in pairs(package.loaded) do if ({ settings = 1, json = 1, tracker = 1, store = 1, website = 1, panel = 1, main = 1 })[m] then package.loaded[m] = nil end end
-    game.requests, handlers = {}, {}
+    game.requests, game.beats, handlers = {}, {}, {}
     require("main")
 end
-function game.reset() game.db = {}; game.permission = true; game.server = nil; game.now = 10; game.loggedIn = false; game.closePanel(); game.start() end
+function game.reset() game.db = {}; game.permission = true; game.server = nil; game.heart = nil; game.now = 10; game.loggedIn = false; game.closePanel(); game.start() end
 return game

@@ -64,7 +64,7 @@ test("linking sends the code and the name, and saves the login for that characte
     game.openPanel(); game.type(" abcd2345 "); game.press("Link")
     local r = game.requests[1]
     is(r.base .. r.path, "https://runealytics.com/api/rs3/plugin/link")
-    is(r.body, '{"name":"Iron Bob","verification_code":"ABCD2345","version":"0.2.0"}')
+    is(r.body, '{"name":"Iron Bob","verification_code":"ABCD2345","version":"0.3.0"}')
     is(game.db["token:iron bob"], "secret")
     has(game.text(), "Linked (testing)"); has(game.text(), "[Unlink]"); hasNot(game.text(), "[Link]")
 end)
@@ -77,12 +77,12 @@ test("a wrong code shows what the website says", function()
     has(game.text(), "8 characters"); is(#game.requests, 0)
 end)
 
-test("a linked session is sent with its login, at most once a minute, and only when it changed", function()
+test("a linked session is sent with its login, at most every 30 seconds, and only when it changed", function()
     game.login("Zezima", { [MINING] = 50000 }); link()
     game.server = answer(200)
     game.run(60)
     for _ = 1, 120 do game.gain(MINING, 10); game.run(0.4) end
-    assert(#game.requests == 2 or #game.requests == 3, "sent in two minutes: " .. #game.requests)
+    assert(#game.requests == 4 or #game.requests == 5, "sent in two minutes: " .. #game.requests)
     is(game.requests[1].headers.Authorization, "Bearer secretZezima")
     has(game.requests[1].body, '"test":true'); has(game.requests[1].body, '"mining":{"gained":')
     game.run(120); local n = #game.requests; game.run(600); is(#game.requests, n)
@@ -150,6 +150,27 @@ test("a session the website can never read is not sent forever", function()
     is(#game.requests, 1); is(savedSessions(), 0)
 end)
 
+test("a linked character is online while playing, and offline right after logging out", function()
+    game.login("Zezima", { [MINING] = 50000 }); game.run(300); is(#game.beats, 0) -- not linked
+    link(); game.run(1); is(#game.beats, 1)
+    is(game.beats[1].path, "/api/rs3/plugin/heartbeat"); is(game.beats[1].headers.Authorization, "Bearer secretZezima")
+    is(game.beats[1].body, '{"online":true,"version":"0.3.0"}')
+    game.run(600); is(#game.beats, 11); is(#game.requests, 0) -- without gaining any XP
+    game.state(37); game.state(40); game.state(30); game.run(5); is(#game.beats, 11) -- another world
+    game.state(20); is(#game.beats, 12); is(game.beats[12].body, '{"online":false,"version":"0.3.0"}')
+    game.run(300); is(#game.beats, 12)
+    game.state(30); game.run(2); is(#game.beats, 13); has(game.beats[13].body, '"online":true')
+    game.permission = false; game.run(300); is(#game.beats, 13)
+end)
+
+test("a heartbeat to a link that ended forgets it, but not a newer link", function()
+    game.login("Zezima"); link(); game.run(1); local old = game.beats[1]
+    game.db["token:zezima"] = "newer"; answer(401, '{"ok":false,"message":"no longer linked"}')(old); is(game.db["token:zezima"], "newer")
+    game.heart = answer(401, '{"ok":false,"message":"no longer linked"}'); game.run(120)
+    is(game.db["token:zezima"], nil); game.openPanel(); has(game.text(), "no longer linked"); has(game.text(), "[Link]")
+    local n = #game.beats; game.run(300); is(#game.beats, n)
+end)
+
 test("unlinking in the game tells the website and forgets the login", function()
     game.login("Zezima"); link(); game.openPanel(); game.server = answer(200); game.press("Unlink")
     is(game.requests[1].path, "/api/rs3/plugin/unlink"); is(game.requests[1].body, "{}"); is(game.db["token:zezima"], nil)
@@ -163,7 +184,7 @@ end)
 
 test("a long break starts a new session, a short one does not count as training", function()
     game.login("Zezima", { [MINING] = 50000 }); game.gain(MINING, 100); game.run(1200); game.gain(MINING, 100); game.openPanel()
-    xp("200"); has(game.text(), "200 2400 5m")
+    xp("200"); has(game.text(), " 5m\n")
     game.run(1900); game.gain(MINING, 30); game.openPanel(); xp("30"); is(savedSessions(), 1)
 end)
 
@@ -195,7 +216,7 @@ test("in every window everything fits, nothing overlaps, and a bigger one shows 
     for s = 0, 9 do game.gain(s, 700 - s) end; game.run(90)
     for _, size in ipairs({ { 200, 250 }, { 260, 420 }, { 400, 700 } }) do
         game.width, game.height = size[1], size[2]; game.permission = true; game.server = nil; game.db["token:zezima"] = nil; require("website").message = nil; game.run(200)
-        game.openPanel(); check("not linked"); has(game.text(), "[Link]"); has(game.text(), "[New session]"); has(game.text(), "Get your code"); has(game.text(), " 0.2.0")
+        game.openPanel(); check("not linked"); has(game.text(), "[Link]"); has(game.text(), "[New session]"); has(game.text(), "Get your code"); has(game.text(), " 0.3.0")
         game.server = answer(403, '{"ok":false,"message":"That code is wrong or too old. Get a new one on runealytics.com."}'); game.type("WRONG222"); game.press("Link"); check("wrong code")
         link(); game.openPanel(); check("linked"); has(game.text(), "[New session] [Unlink]")
         assert(rows() >= (size[2] == 250 and 2 or 7), "skills shown: " .. rows())

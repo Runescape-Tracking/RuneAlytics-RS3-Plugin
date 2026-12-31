@@ -1,7 +1,7 @@
 -- Every number the plugin uses, in one place. Times are in seconds.
 return {
     -- The same as "version" in plugin.json.
-    version = "0.2.0",
+    version = "0.3.0",
 
     -- true while developing on Jagex's test worlds: the website then shows the XP
     -- as a test and leaves it out of all totals. Set to false for a release.
@@ -15,7 +15,11 @@ return {
 
     -- How often a session that changed is saved on this computer, and sent when linked.
     saveEvery = 30,
-    sendEvery = 60,
+    sendEvery = 30,
+
+    -- How often the website hears that this character is still playing.
+    -- It shows the character as offline after 150 seconds without a word.
+    heartbeatEvery = 60,
 
     -- Waiting time after a failed send. It doubles each time, up to the maximum.
     retryFirst = 60,
