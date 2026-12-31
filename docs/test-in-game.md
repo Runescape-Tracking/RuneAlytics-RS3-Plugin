@@ -9,6 +9,7 @@ Plugins that are not approved yet only run on Jagex's test worlds. Nothing you d
    - `prf`
    - `pon runealytics`
    - `ppe runealytics httpAccess`
+   - `ppe runealytics chatAccess`
    If the game says a permission could not be changed: `ppr runealytics`, then `ppe runealytics httpAccess` again.
 5. Open the Plugins window and press the RuneAlytics button ("R" or "RA").
 
@@ -23,7 +24,10 @@ Plugins that are not approved yet only run on Jagex's test worlds. Nothing you d
 | Open runealytics.com/rs3/plugin while playing | show your character as "Online now" |
 | Log out to the lobby, with that page still open | change to "Last seen" by itself |
 | Gain XP with your RS3 profile open on runealytics.com | float up as a green "+XP" within 10 seconds |
-| Kill a monster that leaves something on the ground | show the kill, the monster and exactly those items under Loot on your RS3 profile, within 15 seconds |
+| Kill a monster that leaves something on the ground | show the kill, the monster and exactly those items under Loot on your RS3 profile, within 20 seconds. The plugin's panel says "Last drop" |
+| Kill one with no visible result | say in the panel "Not counted" with the reason, and more in the console (see below) |
+| Kill a monster with a gold accumulator | show the coins once under Loot, not twice |
+| Kill one while a spring cleaner breaks items down | show those items under Loot |
 | Drop an item from your backpack next to a monster while killing it | not count that item |
 | Kill a monster next to another player who kills too | show only your own drops |
 | Leave drops on the ground, change worlds or log in again there | not count them again |
@@ -32,4 +36,4 @@ Plugins that are not approved yet only run on Jagex's test worlds. Nothing you d
 | Close and open the panel | keep counting |
 | Unlink | show the code box again |
 
-If something is wrong, open the console again (Alt and the key under Esc) and take a picture of the red text.
+If something is wrong, open the console again (Alt and the key under Esc) and take a picture of the red text and of the lines that start with "RuneAlytics:".

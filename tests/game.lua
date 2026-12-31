@@ -27,7 +27,7 @@ Plugin = strict("Plugin", { resources = strict("resources", { dot = image("dot.p
 World = strict("World", { IsAvailable = function() return game.loggedIn end, IsMembers = function() return game.members == true end })
 Player = strict("Player", {
     IsAvailable = function() return game.loggedIn end,
-    GetEntity = function() return game.loggedIn and { isValid = true, displayName = game.name } or nil end,
+    GetEntity = function() return game.loggedIn and { isValid = true, displayName = game.name, coordGrid = strict("CoordGrid", { x = 100, z = 100, level = 0 }) } or nil end,
     GetXPUncapped = function(s) assert(type(s) == "number"); return game.xp[s] or 0 end,
 })
 
@@ -61,7 +61,7 @@ end })
 
 local handlers = {}
 Event = setmetatable({}, { __index = function(_, e)
-    assert(({ Logic = 1, ServerLogic = 1, NPCEntityRemoved = 1, ObjStackEntityAdded = 1, ObjStackEntityChanged = 1, InventoryUpdated = 1, GameStateChanged = 1, ContentLayerReady = 1 })[e], e .. " is not a known event")
+    assert(({ Logic = 1, ServerLogic = 1, NPCEntityRemoved = 1, ObjStackEntityRemoved = 1, ChatMessage = 1, ObjStackEntityAdded = 1, ObjStackEntityChanged = 1, InventoryUpdated = 1, GameStateChanged = 1, ContentLayerReady = 1 })[e], e .. " is not a known event")
     return { Subscribe = function(_, fn) handlers[e] = fn end }
 end })
 
@@ -86,13 +86,13 @@ local function numbered(list, fields) return { FromID = function(n)
     local e = game[list][n]; if not e then error("no config " .. n) end
     return setmetatable({}, { __index = function(_, k) assert(fields[k], list .. " have no " .. k); return e[k] end })
 end } end
-Inventory = strict("Inventory", { Find = function(inv) assert(inv.id == 93); return strict("Inv", { isValid = true, GetSlots = function()
+Inventory = strict("Inventory", { Find = function(inv) assert(inv == 93 or inv == 623); return strict("Inv", { isValid = true, GetTotal = function(_, n) assert(inv == 623 and n == 995); return game.coins end, GetSlots = function()
     local slots = {}
-    for _, e in ipairs(game.bag) do slots[#slots + 1] = { obj = strict("Obj", { id = e[1], name = e[2] }), count = e[3] } end
+    for _, e in ipairs(game.bag) do slots[#slots + 1] = { obj = strict("Obj", { id = e[1], name = e[2], cost = e[4] or 1 }), count = e[3] } end
     slots[#slots + 1] = { count = 0 }
     return slots
 end }) end })
-config = strict("config", { Inv = strict("config.Inv", { INV = { id = 93 } }), Quest = numbered("quests", { name = 1, configName = 1, deprecated = 1, type = 1, questPoints = 1, difficulty = 1, isMembers = 1, hasStartedQuest = 1, hasFinishedQuest = 1 }),
+config = strict("config", { Inv = strict("config.Inv", { INV = { id = 93 }, BANK = { id = 95 } }), Quest = numbered("quests", { name = 1, configName = 1, deprecated = 1, type = 1, questPoints = 1, difficulty = 1, isMembers = 1, hasStartedQuest = 1, hasFinishedQuest = 1 }),
     Achievement = numbered("achievements", { name = 1, configName = 1, progress = 1, runeScore = 1 }), Font = strict("Font", { MUSEO_SANS_15PT_REGULAR = { GetStringLineCount = function(_, t, width)
     local lines, used = 1, 0
     for word in t:gmatch("%S+") do
@@ -123,6 +123,10 @@ function game.openPanel() game.closePanel(); game.layer = { width = game.width, 
 function game.closePanel() for _, c in ipairs(game.components) do c.gone = true end; game.components = {} end
 local function tile(x, z) return strict("CoordGrid", { x = x, z = z, level = 0 }) end
 function game.npcGone(name, id, x, z) game.fire("NPCEntityRemoved", { npcEntity = strict("NPCEntity", { displayName = name, configID = id, coordGrid = tile(x, z) }) }) end
+function game.taken(id, count, x, z) game.fire("ObjStackEntityRemoved", { objStackEntity = strict("ObjStackEntity", {}), objType = strict("Obj", { id = id }), count = count, isOwner = true }) end
+-- Inventory 623 stands for the money pouch.
+function game.pouch(coins) game.coins = coins; game.fire("InventoryUpdated", { inv = { id = 623 }, slotsUpdated = { 1 } }) end
+function game.chat(text, sender) game.fire("ChatMessage", { chatMessage = text, senderNameUnfiltered = sender or "" }) end
 function game.drop(id, name, count, x, z, other) game.fire("ObjStackEntityAdded", { objStackEntity = strict("ObjStackEntity", { coordGrid = tile(x, z) }), objType = strict("Obj", { id = id, name = name }), count = count, isOwner = not other }) end
 function game.more(id, name, old, new, x, z) game.fire("ObjStackEntityChanged", { objStackEntity = strict("ObjStackEntity", { coordGrid = tile(x, z) }), objType = strict("Obj", { id = id, name = name }), oldCount = old, newCount = new, isOwner = true }) end
 function game.carry(...) game.bag = { ... }; game.fire("InventoryUpdated", { inv = { id = 93 }, slotsUpdated = { 1 } }) end

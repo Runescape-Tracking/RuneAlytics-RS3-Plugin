@@ -103,6 +103,7 @@ local function switchCharacter(newName)
     journal.reset()
     journalAt, journalNew, journalSent = 0, nil, nil
     loot.reset()
+    loot.last = nil
     saved = store.list("session", name, settings.maxSaved)
     kills = store.list("kill", name, settings.maxKills)
 end
@@ -121,6 +122,12 @@ local function readXp()
             changed, unsent = true, true
         end
     end
+end
+
+-- Where the player is, or nil.
+local function playerTile()
+    local entity = Player.GetEntity()
+    return entity and entity.isValid and entity.coordGrid or nil
 end
 
 -- Kills are kept without a link too, so that they are there once the player links.
@@ -144,7 +151,7 @@ local function sendKills(owner)
         local kill = kills[i]
         sent[kill.key] = kill
         body.kills[kill.key] = {
-            npc = kill.npc, npcId = kill.npcId, items = kill.items,
+            npc = kill.npc, npcId = kill.npcId, items = kill.items, cleaned = kill.cleaned,
             ago = clock and kill.endedAt > 0 and math.max(0, clock - kill.endedAt) or 0,
         }
     end
@@ -226,7 +233,7 @@ local function connection(linked)
     elseif not website.allowed() then
         return "Web access is off", "Allow web access for this plugin to save your XP."
     elseif linked then
-        return settings.testWorld and "Linked (testing)" or "Linked", website.message or ""
+        return settings.testWorld and "Linked (testing)" or "Linked", loot.last or website.message or ""
     end
     return "Not linked", website.message or "Get your code on runealytics.com/rs3/plugin"
 end
@@ -315,6 +322,13 @@ local function looting()
     return inGame and now >= quietUntil
 end
 
+local function appeared(event, count)
+    local tile = playerTile()
+    if tile and looting() then
+        loot.appeared(event.objStackEntity, event.objType, count, event.isOwner, tile, now)
+    end
+end
+
 Event.NPCEntityRemoved.Subscribe("runealyticsNpc", function(event)
     if looting() then
         loot.npcGone(event.npcEntity, now)
@@ -322,23 +336,37 @@ Event.NPCEntityRemoved.Subscribe("runealyticsNpc", function(event)
 end)
 
 Event.ObjStackEntityAdded.Subscribe("runealyticsDrop", function(event)
-    if looting() then
-        loot.appeared(event.objStackEntity, event.objType, event.count, event.isOwner, now)
-    end
+    appeared(event, event.count)
 end)
 
 Event.ObjStackEntityChanged.Subscribe("runealyticsDrops", function(event)
-    if looting() then
-        loot.appeared(event.objStackEntity, event.objType, event.newCount - event.oldCount, event.isOwner, now)
-    end
+    appeared(event, event.newCount - event.oldCount)
+    loot.disappeared(event.objType, event.oldCount - event.newCount, now)
+end)
+
+Event.ObjStackEntityRemoved.Subscribe("runealyticsTaken", function(event)
+    loot.disappeared(event.objType, event.count, now)
 end)
 
 Event.InventoryUpdated.Subscribe("runealyticsBackpack", function(event)
+    local inventory = Inventory.Find(event.inv.id)
+    if not inventory or not inventory.isValid then
+        return
+    end
+    local tile = playerTile()
     if event.inv.id == config.Inv.INV.id then
-        local inventory = Inventory.Find(config.Inv.INV)
-        if inventory and inventory.isValid then
-            loot.backpackChanged(inventory, now)
-        end
+        loot.backpackChanged(inventory, now)
+    elseif tile and event.inv.id ~= config.Inv.BANK.id then
+        loot.purseChanged(event.inv.id, inventory:GetTotal(settings.coins), tile, looting(), now)
+    end
+end)
+
+-- Only comes when the player allows the plugin to read the chat. What players say is
+-- skipped, and no message ever leaves this computer.
+Event.ChatMessage.Subscribe("runealyticsChat", function(event)
+    local tile = playerTile()
+    if event.senderNameUnfiltered == "" and tile and looting() then
+        loot.message(event.chatMessage, tile, now)
     end
 end)
 
@@ -349,7 +377,7 @@ Event.GameStateChanged.Subscribe("runealyticsState", function(event)
         stopHeartbeat()
     end
     loot.reset()
-    quietUntil = now + 2 * settings.lootWait
+    quietUntil = now + 2 * settings.lootSettle
     if event.newState ~= GameState.GAME and event.newState ~= GameState.LOADING then
         saveRunning()
         -- XP gained while away is not part of the session.

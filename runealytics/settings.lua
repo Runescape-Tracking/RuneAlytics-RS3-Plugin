@@ -1,7 +1,7 @@
 -- Every number the plugin uses, in one place. Times are in seconds.
 return {
     -- The same as "version" in plugin.json.
-    version = "0.6.0",
+    version = "0.7.0",
 
     -- true while developing on Jagex's test worlds: the website then shows the XP
     -- as a test and leaves it out of all totals. Set to false for a release.
@@ -31,9 +31,17 @@ return {
     lastAchievement = 8000,
 
     -- Drops: how many seconds and tiles may be between an NPC that disappears and
-    -- its drop, how many kills are kept until they are sent, and sent at a time.
-    lootWait = 1.8,
-    lootRange = 5,
+    -- its drop, how long everything of one kill gets to arrive, and how many tiles
+    -- around the player count.
+    lootWait = 6,
+    lootRange = 7,
+    lootSettle = 1.8,
+    lootSight = 20,
+
+    -- The game's number for coins.
+    coins = 995,
+
+    -- How many kills are kept until they are sent, and sent at a time.
     maxKills = 200,
     killsAtOnce = 20,
 

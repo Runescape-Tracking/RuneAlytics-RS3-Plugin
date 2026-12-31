@@ -282,8 +282,8 @@ function panel.refresh(view)
     local ok, problem = pcall(show, view)
     if not ok then
         parts = nil
-        if settings.testWorld then
-            print("RuneAlytics panel closed: " .. tostring(problem))
+        if settings.testWorld and log then
+            log("RuneAlytics panel closed: " .. tostring(problem))
         end
     end
 end
