@@ -1,8 +1,10 @@
 -- Finds out which drops are yours, and from what. The game does not say so directly.
--- There are three signs that a monster gave you something:
+-- There are four signs that a monster gave you something:
 --   an object of yours appears on the ground where an NPC has just gone;
 --   coins arrive in your money pouch, for example by a gold accumulator;
---   the chat says that your spring cleaner broke an item down.
+--   the chat says that your spring cleaner broke an item down;
+--   you gain Prayer, Herblore or Farming XP without using anything you carry or that lies
+--   on the ground: bones, herbs or seeds were used up at once. The game doesn't say which.
 -- Things you drop yourself are recognised by leaving your backpack.
 local settings = require("settings")
 
@@ -10,10 +12,13 @@ local loot = {
     last = nil, -- what happened to the last object of yours, for the panel
 }
 
+local near = {}      -- the NPCs around you by their unique number, as they were last seen
 local gone = {}      -- NPCs that just disappeared: name, id, place, at, items
 local fresh = {}     -- objects of yours that just appeared, not matched yet
 local dropped = {}   -- objects that just left your backpack
 local taken = {}     -- coins that just left the ground
+local usedAt = {}    -- when an object of yours left the ground
+local foughtAt = {}  -- when you gained combat XP
 local backpack = nil -- how many of each object you carry, or nil when unknown
 local purses = {}    -- how many coins each other inventory holds, such as the money pouch
 
@@ -34,19 +39,55 @@ end
 -- Forgets everything, for example after logging in or changing worlds: then all NPCs
 -- disappear and old objects appear again, which looks just like a kill.
 function loot.reset()
-    gone, fresh, dropped, taken, backpack = {}, {}, {}, {}, nil
+    near, gone, fresh, dropped, taken, usedAt, foughtAt, backpack = {}, {}, {}, {}, {}, {}, {}, nil
+end
+
+local function describe(npc)
+    local tile = npc.coordGrid
+    return {
+        name = npc.displayName:gsub("<[^>]*>", ""), id = npc.configID, x = tile.x, z = tile.z, level = tile.level,
+    }
 end
 
 -- An NPC disappeared. It may be dead, or just out of sight.
-function loot.npcGone(npc, now)
-    local name = npc.displayName:gsub("<[^>]*>", "")
-    local tile = npc.coordGrid
-    if name:find("%S") then
-        gone[#gone + 1] = {
-            name = name, id = npc.configID, x = tile.x, z = tile.z, level = tile.level,
-            at = now, items = {}, cleaned = {}, itemAt = nil,
-        }
+local function left(npc, now)
+    if npc.name:find("%S") then
+        npc.at, npc.items, npc.cleaned, npc.used, npc.itemAt = now, {}, {}, {}, nil
+        gone[#gone + 1] = npc
     end
+end
+
+-- The game says that an NPC is removed. By then it can be too late to read it, and what
+-- was seen last is used.
+function loot.npcGone(npc, now)
+    local _, uid = pcall(function() return npc.uid end)
+    local readable, seen = pcall(describe, npc)
+    seen = readable and seen or near[uid]
+    near[uid] = nil
+    if seen then
+        left(seen, now)
+    end
+end
+
+-- Looks at all NPCs around you. One that is no longer there, became another NPC or is
+-- suddenly somewhere else has gone, also when the game did not say so.
+function loot.look(npcs, now)
+    local seen = {}
+    for _, npc in ipairs(npcs) do
+        if npc.isValid then
+            local new, old = describe(npc), near[npc.uid]
+            seen[npc.uid] = new
+            if old and (old.id ~= new.id or distance(old, new) > settings.lootRange) then
+                left(old, now)
+            end
+        end
+    end
+    for uid, old in pairs(near) do
+        if not seen[uid] then
+            left(old, now)
+        end
+    end
+    near = seen
 end
 
 -- An object appeared on the ground, or more of it on the same tile. "player" is the
@@ -70,7 +111,10 @@ end
 
 -- An object left the ground: picked up, or out of sight. Coins you pick up arrive in the
 -- money pouch as well, but were already counted when they fell.
-function loot.disappeared(object, count, now)
+function loot.disappeared(object, count, isOwner, now)
+    if isOwner and count > 0 then
+        usedAt[#usedAt + 1] = { at = now }
+    end
     if object.id == settings.coins and count > 0 then
         taken[#taken + 1] = { count = count, at = now }
     end
@@ -108,8 +152,26 @@ function loot.purseChanged(id, coins, player, counts, now)
     end
 end
 
+-- Combat XP: without it, other XP near an NPC has nothing to do with a kill.
+function loot.fought(now)
+    if #foughtAt == 0 or now - foughtAt[#foughtAt].at >= 1 then
+        foughtAt[#foughtAt + 1] = { at = now }
+    end
+end
+
+-- XP in a skill that uses up bones, herbs or seeds.
+function loot.gained(skill, xp, player, now)
+    fresh[#fresh + 1] = {
+        name = skill .. " XP", skill = skill, count = xp, arrived = true, used = true,
+        x = player.x, z = player.z, level = player.level, at = now,
+    }
+end
+
 -- What the spring cleaner calls it in the chat, in its different modes.
 local CLEANED = { "dismantled", "disassembled", "broken down", "alchemised", "alched", "destroyed" }
+
+-- On a test world the panel shows other lines with these words, to learn what the game says.
+local HINTS = { "spring", "bury", "buried", "crush", "consum", "scatter", "bones", "ashes", "destroy", "convert", "broke" }
 
 -- "2 x Rune dagger" or "Rune dagger x 2"
 local function nameAndCount(text)
@@ -128,8 +190,12 @@ function loot.message(text, player, now)
         list = list or plain:match("^[%a ]*" .. word .. ": (.+)$")
     end
     if not list then
-        if plain:lower():find("spring") then
-            report("not understood: " .. plain)
+        for _, word in ipairs(settings.testWorld and HINTS or {}) do
+            if plain:lower():find(word) then
+                loot.last = 'Chat: "' .. plain:sub(1, 90) .. '"'
+                report("not understood: " .. plain)
+                break
+            end
         end
         return
     end
@@ -146,6 +212,27 @@ function loot.message(text, player, now)
             report("not understood: " .. plain)
         end
     end
+end
+
+-- Whether something you carried or that lay on the ground was used at that moment.
+local function wasUsed(object)
+    for _, list in ipairs({ dropped, usedAt }) do
+        for _, entry in ipairs(list) do
+            if math.abs(entry.at - object.at) <= settings.lootSettle then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local function wasFighting(object)
+    for _, entry in ipairs(foughtAt) do
+        if math.abs(entry.at - object.at) <= settings.lootWait then
+            return true
+        end
+    end
+    return false
 end
 
 local function wasDropped(object)
@@ -190,8 +277,24 @@ local function source(object)
     return best
 end
 
+-- Why nothing fitted, for the panel.
+local function nearest(object)
+    local best, tiles = nil, math.huge
+    for _, npc in ipairs(gone) do
+        if distance(npc, object) < tiles then
+            best, tiles = npc, distance(npc, object)
+        end
+    end
+    if best then
+        return string.format("%s was %d tiles and %d s away", best.name, tiles, math.floor(math.abs(best.at - object.at)))
+    end
+    return "no monster seen"
+end
+
 local function add(npc, object, now)
-    if object.cleaned then
+    if object.used then
+        npc.used[object.skill] = (npc.used[object.skill] or 0) + object.count
+    elseif object.cleaned then
         npc.cleaned[object.name] = (npc.cleaned[object.name] or 0) + object.count
     else
         local id = tostring(object.id)
@@ -211,7 +314,9 @@ local function settle(object, now)
     end
     if not object.checked then
         object.checked = true
-        if object.arrived and not object.cleaned then
+        if object.used then
+            object.count = (wasUsed(object) or not wasFighting(object)) and 0 or object.count
+        elseif object.arrived and not object.cleaned then
             object.count = givenCoins(object)
         end
         if object.count == 0 or not object.arrived and wasDropped(object) then
@@ -225,7 +330,7 @@ local function settle(object, now)
     elseif age >= settings.lootWait then
         -- Coins also come from trading and much else.
         if not object.arrived then
-            loot.last = "Not counted: " .. object.name .. ", no monster seen"
+            loot.last = "Not counted: " .. object.name .. ", " .. nearest(object)
         end
         report(object.name .. " appeared, but no monster disappeared near it")
         return true
@@ -242,7 +347,9 @@ local function forgetOld(list, now)
 end
 
 -- Returns the kills that are complete:
--- { npc =, npcId =, items = { ["526"] = { name =, count = } }, cleaned = { ["Rune dagger"] = 1 } }
+-- { npc =, npcId =, items = { ["526"] = { name =, count = } }, cleaned = { ["Rune dagger"] = 1 },
+--   used = { prayer = 4 } }
+-- A monster gets lootWait seconds, because its drops do not all come at once.
 function loot.step(now)
     for i = #fresh, 1, -1 do
         if settle(fresh[i], now) then
@@ -252,15 +359,20 @@ function loot.step(now)
     local kills = {}
     for i = #gone, 1, -1 do
         local npc = gone[i]
-        if npc.itemAt and now - npc.itemAt > settings.lootSettle then
-            kills[#kills + 1] = { npc = npc.name, npcId = npc.id, items = npc.items, cleaned = npc.cleaned }
+        local done = now - npc.at > settings.lootWait + settings.lootSettle
+        if npc.itemAt and done and now - npc.itemAt > settings.lootSettle then
+            kills[#kills + 1] = { npc = npc.name, npcId = npc.id, items = npc.items, cleaned = npc.cleaned, used = npc.used }
             table.remove(gone, i)
-        elseif not npc.itemAt and now - npc.at > settings.lootWait + settings.lootSettle then
+        elseif not npc.itemAt and now - npc.at > 2 * settings.lootWait then
             table.remove(gone, i)
         end
     end
     forgetOld(dropped, now)
     forgetOld(taken, now)
+    forgetOld(usedAt, now)
+    while foughtAt[1] and now - foughtAt[1].at > 2 * settings.lootWait do
+        table.remove(foughtAt, 1)
+    end
     return kills
 end
 

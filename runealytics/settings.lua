@@ -1,7 +1,7 @@
 -- Every number the plugin uses, in one place. Times are in seconds.
 return {
     -- The same as "version" in plugin.json.
-    version = "0.7.0",
+    version = "0.7.1",
 
     -- true while developing on Jagex's test worlds: the website then shows the XP
     -- as a test and leaves it out of all totals. Set to false for a release.
@@ -33,7 +33,7 @@ return {
     -- Drops: how many seconds and tiles may be between an NPC that disappears and
     -- its drop, how long everything of one kill gets to arrive, and how many tiles
     -- around the player count.
-    lootWait = 6,
+    lootWait = 8,
     lootRange = 7,
     lootSettle = 1.8,
     lootSight = 20,

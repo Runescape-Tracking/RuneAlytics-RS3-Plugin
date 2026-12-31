@@ -108,6 +108,21 @@ local function switchCharacter(newName)
     kills = store.list("kill", name, settings.maxKills)
 end
 
+-- Where the player is, or nil.
+local function playerTile()
+    local entity = Player.GetEntity()
+    return entity and entity.isValid and entity.coordGrid or nil
+end
+
+-- Right after arriving somewhere, everything in sight appears at once. Those are not drops.
+local function looting()
+    return inGame and now >= quietUntil
+end
+
+-- Skills in which bones, herbs and seeds of a kill can be used up at once.
+local USED_ON_DROP = { prayer = true, herblore = true, farming = true }
+local COMBAT = { attack = true, strength = true, defence = true, constitution = true, ranged = true, magic = true, necromancy = true }
+
 local function readXp()
     -- Every character has XP in Constitution. Without it the game has not sent the skills yet.
     if Player.GetXPUncapped(SkillType.HITPOINTS) <= 0 then
@@ -120,18 +135,22 @@ local function readXp()
         end
         if gain > 0 then
             changed, unsent = true, true
+            if COMBAT[skill] then
+                loot.fought(now)
+            end
+            local tile = USED_ON_DROP[skill] and playerTile()
+            if tile and looting() then
+                loot.gained(skill, gain, tile, now)
+            end
         end
     end
 end
 
--- Where the player is, or nil.
-local function playerTile()
-    local entity = Player.GetEntity()
-    return entity and entity.isValid and entity.coordGrid or nil
-end
-
 -- Kills are kept without a link too, so that they are there once the player links.
 local function readLoot()
+    if looting() then
+        loot.look(NPCList.All(), now)
+    end
     for _, kill in ipairs(loot.step(now)) do
         kill.key = Tracker.newKey()
         kill.endedAt = store.clock() or 0
@@ -151,7 +170,7 @@ local function sendKills(owner)
         local kill = kills[i]
         sent[kill.key] = kill
         body.kills[kill.key] = {
-            npc = kill.npc, npcId = kill.npcId, items = kill.items, cleaned = kill.cleaned,
+            npc = kill.npc, npcId = kill.npcId, items = kill.items, cleaned = kill.cleaned, used = kill.used,
             ago = clock and kill.endedAt > 0 and math.max(0, clock - kill.endedAt) or 0,
         }
     end
@@ -233,7 +252,11 @@ local function connection(linked)
     elseif not website.allowed() then
         return "Web access is off", "Allow web access for this plugin to save your XP."
     elseif linked then
-        return settings.testWorld and "Linked (testing)" or "Linked", loot.last or website.message or ""
+        local detail = loot.last or website.message or ""
+        if not Plugin.HasPermission(PluginPermissions.chatAccess) then
+            detail = detail .. (detail == "" and "" or " · ") .. "Broken down items need chat: ppe runealytics chatAccess"
+        end
+        return settings.testWorld and "Linked (testing)" or "Linked", detail
     end
     return "Not linked", website.message or "Get your code on runealytics.com/rs3/plugin"
 end
@@ -317,11 +340,6 @@ Event.ServerLogic.Subscribe("runealyticsXp", function()
     sendNext()
 end)
 
--- Right after arriving somewhere, everything in sight appears at once. Those are not drops.
-local function looting()
-    return inGame and now >= quietUntil
-end
-
 local function appeared(event, count)
     local tile = playerTile()
     if tile and looting() then
@@ -341,11 +359,11 @@ end)
 
 Event.ObjStackEntityChanged.Subscribe("runealyticsDrops", function(event)
     appeared(event, event.newCount - event.oldCount)
-    loot.disappeared(event.objType, event.oldCount - event.newCount, now)
+    loot.disappeared(event.objType, event.oldCount - event.newCount, event.isOwner, now)
 end)
 
 Event.ObjStackEntityRemoved.Subscribe("runealyticsTaken", function(event)
-    loot.disappeared(event.objType, event.count, now)
+    loot.disappeared(event.objType, event.count, event.isOwner, now)
 end)
 
 Event.InventoryUpdated.Subscribe("runealyticsBackpack", function(event)

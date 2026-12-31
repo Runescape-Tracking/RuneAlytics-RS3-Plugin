@@ -27,7 +27,8 @@ Plugins that are not approved yet only run on Jagex's test worlds. Nothing you d
 | Kill a monster that leaves something on the ground | show the kill, the monster and exactly those items under Loot on your RS3 profile, within 20 seconds. The plugin's panel says "Last drop" |
 | Kill one with no visible result | say in the panel "Not counted" with the reason, and more in the console (see below) |
 | Kill a monster with a gold accumulator | show the coins once under Loot, not twice |
-| Kill one while a spring cleaner breaks items down | show those items under Loot |
+| Kill one while a spring cleaner breaks items down | show those items under Loot. If the panel shows `Chat: "..."` instead, note that line: the plugin does not know those words yet |
+| Kill one while its bones are buried or its herbs or seeds are used up at once | show the kill with the Prayer, Herblore or Farming XP it gave |
 | Drop an item from your backpack next to a monster while killing it | not count that item |
 | Kill a monster next to another player who kills too | show only your own drops |
 | Leave drops on the ground, change worlds or log in again there | not count them again |

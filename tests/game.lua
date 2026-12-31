@@ -22,7 +22,7 @@ for _, n in ipairs({ "attack", "defence", "strength", "constitution", "ranged", 
     local f = assert(io.open("runealytics/resources/skills/" .. n .. ".png"), "no picture of " .. n); f:close()
     skillImages[n] = image("skills/" .. n .. ".png")
 end
-Plugin = strict("Plugin", { resources = strict("resources", { dot = image("dot.png"), skills = strict("skills", skillImages) }), urls = strict("Plugin.urls", { site = "https://runealytics.com" }), HasPermission = function(p) return p == 1 and game.permission end })
+Plugin = strict("Plugin", { resources = strict("resources", { dot = image("dot.png"), skills = strict("skills", skillImages) }), urls = strict("Plugin.urls", { site = "https://runealytics.com" }), HasPermission = function(p) return p == 1 and game.permission or p == 2 and game.chatAllowed end })
 
 World = strict("World", { IsAvailable = function() return game.loggedIn end, IsMembers = function() return game.members == true end })
 Player = strict("Player", {
@@ -58,6 +58,8 @@ HTTPRequest = strict("HTTPRequest", { new = function(base, path)
         if game.server then game.server(self) end end
     return r
 end })
+
+NPCList = strict("NPCList", { All = function() return game.npcs end })
 
 local handlers = {}
 Event = setmetatable({}, { __index = function(_, e)
@@ -122,7 +124,10 @@ function game.gain(skill, n) game.xp[skill] = (game.xp[skill] or 0) + n; game.ru
 function game.openPanel() game.closePanel(); game.layer = { width = game.width, height = game.height }; game.fire("ContentLayerReady", { component = game.layer }) end
 function game.closePanel() for _, c in ipairs(game.components) do c.gone = true end; game.components = {} end
 local function tile(x, z) return strict("CoordGrid", { x = x, z = z, level = 0 }) end
-function game.npcGone(name, id, x, z) game.fire("NPCEntityRemoved", { npcEntity = strict("NPCEntity", { displayName = name, configID = id, coordGrid = tile(x, z) }) }) end
+function game.npcGone(name, id, x, z) game.fire("NPCEntityRemoved", { npcEntity = strict("NPCEntity", { uid = {}, isValid = true, displayName = name, configID = id, coordGrid = tile(x, z) }) }) end
+function game.npc(uid, name, id, x, z) return strict("NPCEntity", { uid = uid, isValid = true, displayName = name, configID = id, coordGrid = tile(x, z) }) end
+-- Removed so early that nothing of it can be read any more.
+function game.npcUnreadable(uid) game.fire("NPCEntityRemoved", { npcEntity = strict("NPCEntity", { uid = uid, isValid = false }) }) end
 function game.taken(id, count, x, z) game.fire("ObjStackEntityRemoved", { objStackEntity = strict("ObjStackEntity", {}), objType = strict("Obj", { id = id }), count = count, isOwner = true }) end
 -- Inventory 623 stands for the money pouch.
 function game.pouch(coins) game.coins = coins; game.fire("InventoryUpdated", { inv = { id = 623 }, slotsUpdated = { 1 } }) end
@@ -152,5 +157,5 @@ function game.start()
     game.requests, game.beats, game.journals, game.loot, handlers = {}, {}, {}, {}, {}
     require("main")
 end
-function game.reset() game.db = {}; game.permission = true; game.quests, game.achievements = {}, {}; game.server = nil; game.lootServer = nil; game.bag = {}; game.members = false; game.heart = nil; game.now = 10; game.loggedIn = false; game.closePanel(); game.start() end
+function game.reset() game.db = {}; game.npcs = {}; game.chatAllowed = true; game.permission = true; game.quests, game.achievements = {}, {}; game.server = nil; game.lootServer = nil; game.bag = {}; game.members = false; game.heart = nil; game.now = 10; game.loggedIn = false; game.closePanel(); game.start() end
 return game
