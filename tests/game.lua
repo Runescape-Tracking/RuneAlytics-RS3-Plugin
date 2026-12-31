@@ -24,6 +24,7 @@ for _, n in ipairs({ "attack", "defence", "strength", "constitution", "ranged", 
 end
 Plugin = strict("Plugin", { resources = strict("resources", { dot = image("dot.png"), skills = strict("skills", skillImages) }), urls = strict("Plugin.urls", { site = "https://runealytics.com" }), HasPermission = function(p) return p == 1 and game.permission end })
 
+World = strict("World", { IsAvailable = function() return game.loggedIn end, IsMembers = function() return game.members == true end })
 Player = strict("Player", {
     IsAvailable = function() return game.loggedIn end,
     GetEntity = function() return game.loggedIn and { isValid = true, displayName = game.name } or nil end,
@@ -147,5 +148,5 @@ function game.start()
     game.requests, game.beats, game.journals, game.loot, handlers = {}, {}, {}, {}, {}
     require("main")
 end
-function game.reset() game.db = {}; game.permission = true; game.quests, game.achievements = {}, {}; game.server = nil; game.lootServer = nil; game.bag = {}; game.heart = nil; game.now = 10; game.loggedIn = false; game.closePanel(); game.start() end
+function game.reset() game.db = {}; game.permission = true; game.quests, game.achievements = {}, {}; game.server = nil; game.lootServer = nil; game.bag = {}; game.members = false; game.heart = nil; game.now = 10; game.loggedIn = false; game.closePanel(); game.start() end
 return game

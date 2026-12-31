@@ -78,7 +78,9 @@ function website.heartbeat(name, online)
     if not token or not website.allowed() then
         return false
     end
-    local body = { online = online, version = settings.version }
+    -- Only members can be on a members world, so this shows that the player is one.
+    local members = online and World.IsAvailable() and World.IsMembers()
+    local body = { online = online, members = members, version = settings.version }
     newRequest("heartbeat", token):Post(json.encode(body), function(answer)
         -- Unlinked on the website. The player may have linked again in the meantime.
         if answer.responseCode == 401 and store.token(name) == token then
