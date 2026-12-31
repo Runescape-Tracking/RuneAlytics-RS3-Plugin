@@ -18,7 +18,7 @@ local function answer(code, body) return function(r) r.responseCode = code; r.da
 local function savedSessions() local n = 0; for k in pairs(game.db) do if k:find("^session:") then n = n + 1 end end; return n end
 local function link()
     game.server = answer(200, '{"ok":true,"token":"secret' .. game.name .. '"}')
-    game.openPanel(); game.type("abcd2345"); game.press("Link this character")
+    game.openPanel(); game.type("abcd2345"); game.press("Link")
     game.requests = {}; game.server = nil
 end
 
@@ -57,19 +57,19 @@ end)
 test("linking sends the code and the name, and saves the login for that character", function()
     game.login("Iron\194\160<col=ff0000>Bob</col>")
     game.server = answer(200, '{"ok":true,"token":"secret"}')
-    game.openPanel(); game.type(" abcd2345 "); game.press("Link this character")
+    game.openPanel(); game.type(" abcd2345 "); game.press("Link")
     local r = game.requests[1]
     is(r.base .. r.path, "https://runealytics.com/api/rs3/plugin/link")
-    is(r.body, '{"name":"Iron Bob","verification_code":"ABCD2345","version":"0.1.0"}')
+    is(r.body, '{"name":"Iron Bob","verification_code":"ABCD2345","version":"0.1.1"}')
     is(game.db["token:iron bob"], "secret")
-    has(game.text(), "Linked."); has(game.text(), "[Unlink this character]"); hasNot(game.text(), "[Link this character]")
+    has(game.text(), "Linked."); has(game.text(), "[Unlink]"); hasNot(game.text(), "[Link]")
 end)
 
 test("a wrong code shows what the website says", function()
     game.login("Zezima"); game.server = answer(403, '{"ok":false,"message":"That code is wrong or too old."}')
-    game.openPanel(); game.type("WRONG222"); game.press("Link this character")
+    game.openPanel(); game.type("WRONG222"); game.press("Link")
     has(game.text(), "That code is wrong"); is(game.db["token:zezima"], nil)
-    game.requests = {}; game.type("abc"); game.press("Link this character")
+    game.requests = {}; game.type("abc"); game.press("Link")
     has(game.text(), "8 characters"); is(#game.requests, 0)
 end)
 
@@ -121,7 +121,7 @@ test("characters on one computer stay apart", function()
     game.state(20); game.login("Durial321", { [MINING] = 1000 })
     game.server = answer(200); game.gain(MINING, 5); game.run(200)
     is(#game.requests, 0) -- Durial321 is not linked, and Zezima's session waits
-    game.openPanel(); has(game.text(), "XP gained: 5"); has(game.text(), "[Link this character]")
+    game.openPanel(); has(game.text(), "XP gained: 5"); has(game.text(), "[Link]")
     game.state(20); game.login("Zezima", { [MINING] = 50700 }); game.run(5)
     has(game.requests[1].body, '"gained":700'); is(game.requests[1].headers.Authorization, "Bearer secretZezima")
 end)
@@ -137,30 +137,42 @@ end)
 test("a link that ended on the website stops the sending and keeps tracking", function()
     game.login("Zezima", { [MINING] = 50000 }); link(); game.server = answer(401, '{"ok":false,"message":"This game is no longer linked."}')
     game.run(60); game.gain(MINING, 700); game.run(300)
-    is(#game.requests, 1); game.openPanel(); has(game.text(), "no longer linked"); has(game.text(), "XP gained: 700"); has(game.text(), "[Link this character]")
+    is(#game.requests, 1); game.openPanel(); has(game.text(), "no longer linked"); has(game.text(), "XP gained: 700"); has(game.text(), "[Link]")
 end)
 
 test("a session the website can never read is not sent forever", function()
     game.login("Zezima", { [MINING] = 50000 }); link(); game.server = answer(422, '{"ok":false}')
-    game.gain(MINING, 700); game.openPanel(); game.press("Start a new session"); game.run(600)
+    game.gain(MINING, 700); game.openPanel(); game.press("New session"); game.run(600)
     is(#game.requests, 1); is(savedSessions(), 0)
 end)
 
 test("unlinking in the game tells the website and forgets the login", function()
-    game.login("Zezima"); link(); game.openPanel(); game.server = answer(200); game.press("Unlink this character")
+    game.login("Zezima"); link(); game.openPanel(); game.server = answer(200); game.press("Unlink")
     is(game.requests[1].path, "/api/rs3/plugin/unlink"); is(game.requests[1].body, "{}"); is(game.db["token:zezima"], nil)
 end)
 
 test("without web access nothing is sent and the panel says why", function()
     game.permission = false
     game.login("Zezima", { [MINING] = 50000 }); game.gain(MINING, 700); game.run(120); game.openPanel()
-    has(game.text(), "Allow web access"); hasNot(game.text(), "[Link this character]"); is(#game.requests, 0)
+    has(game.text(), "Allow web access"); hasNot(game.text(), "[Link]"); is(#game.requests, 0)
 end)
 
 test("a long break starts a new session, a short one does not count as training", function()
     game.login("Zezima", { [MINING] = 50000 }); game.gain(MINING, 100); game.run(1200); game.gain(MINING, 100); game.openPanel()
     has(game.text(), "XP gained: 200"); has(game.text(), "Training time: 5 min")
     game.run(1900); game.gain(MINING, 30); game.openPanel(); has(game.text(), "XP gained: 30"); is(savedSessions(), 1)
+end)
+
+test("the code box and every button fit in the window the game opens at first", function()
+    local function low(kind) local y = 0; for _, c in ipairs(game.components) do if c.kind ~= kind and not c.hidden then y = math.max(y, c.y + c.h) end end; return y end
+    game.login("Zezima", { [MINING] = 50000 }); game.gain(MINING, 700); game.openPanel()
+    assert(low("text") <= 240, "too low: " .. low("text")); has(game.text(), "[Link]"); has(game.text(), "Get a code")
+    link(); game.openPanel(); assert(low("text") <= 240); has(game.text(), "[Unlink]"); has(game.text(), "[New session]")
+end)
+
+test("the code box appears as soon as web access is allowed, with the panel open", function()
+    game.permission = false; game.login("Zezima"); game.openPanel(); hasNot(game.text(), "[Link]")
+    game.permission = true; game.run(1.1); has(game.text(), "[Link]")
 end)
 
 test("closing the panel is harmless and it opens again", function()
@@ -170,7 +182,7 @@ end)
 
 test("no more than 50 sessions are kept on the computer", function()
     game.login("Zezima", { [MINING] = 50000 }); game.openPanel()
-    for _ = 1, 60 do game.gain(MINING, 5); game.press("Start a new session") end
+    for _ = 1, 60 do game.gain(MINING, 5); game.press("New session") end
     is(savedSessions(), 50); game.start(); game.login("Zezima", { [MINING] = 60000 }); is(savedSessions(), 50)
 end)
 

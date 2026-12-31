@@ -49,14 +49,33 @@ local function line(parent, y, colour, height)
     return text, y + (height or LINE)
 end
 
-local function button(parent, y, label, onPress)
+-- A button of half the width: two of them share a row.
+local function button(parent, label, onPress)
     local component = ui.Button.new(parent)
-    component:SetPos(MARGIN, y)
-    component:SetSize(-2 * MARGIN, BUTTON, 1.0, 0.0)
+    component:SetSize(-15, BUTTON, 0.5, 0.0)
     component.stylesheetID = id.StyleSheet.BUTTON_DEFAULT
     component.label = label
     component:Subscribe(ui.Hook.ONBUTTONPRESSED, onPress)
-    return component, y + BUTTON + 6
+    return component
+end
+
+-- Puts the buttons below the code box, or in its place when it is hidden, and the
+-- skills last. The game's window is small at first, so only skills may fall off it.
+local function place(showCode)
+    local y = parts.below
+    if showCode then
+        parts.code:SetPos(MARGIN, y)
+        y = y + BUTTON + 6
+    end
+    parts.link:SetPos(MARGIN, y)
+    parts.unlink:SetPos(MARGIN, y)
+    parts.reset:SetPos(5, y, 0.5, 0.0)
+    y = y + BUTTON + 6
+    for _, text in ipairs(parts.skills) do
+        text:SetPos(MARGIN, y)
+        y = y + LINE
+    end
+    parts.showCode = showCode
 end
 
 -- Fills the empty layer the game gives us each time the panel opens.
@@ -66,33 +85,38 @@ function panel.open(parent, actions)
     new.title, y = line(parent, y, WHITE)
     new.total, y = line(parent, y, GREEN)
     new.time, y = line(parent, y, GREY)
-    y = y + 6
-    for i = 1, settings.skillRows do
-        new.skills[i], y = line(parent, y, WHITE)
-    end
-    y = y + 6
-    new.reset, y = button(parent, y, "Start a new session", actions.newSession)
-    y = y + 6
-    new.status, y = line(parent, y, GREY, 3 * LINE)
+    new.status, y = line(parent, y + 4, GREY, 3 * LINE)
+    new.below = y + 6
 
-    -- Linking and unlinking share the same place; one of them is shown.
     new.code = ui.InputField.new(parent)
-    new.code:SetPos(MARGIN, y)
     new.code:SetSize(-2 * MARGIN, BUTTON, 1.0, 0.0)
     new.code.stylesheetID = id.StyleSheet.INPUT_DEFAULT
     new.code:Setup(ui.TextContentVisibilityMode.VISIBLE, ui.InputFieldFilterMode.ALPHANUMERIC, 8)
-    new.code.emptyText = "Code from runealytics.com"
-    new.unlink = button(parent, y, "Unlink this character", actions.unlink)
-    new.link = button(parent, y + BUTTON + 6, "Link this character", function()
+    new.code.emptyText = "Type your code here"
+    new.link = button(parent, "Link", function()
         actions.link(new.code.content)
     end)
+    new.unlink = button(parent, "Unlink", actions.unlink)
+    new.reset = button(parent, "New session", actions.newSession)
+    for i = 1, settings.skillRows do
+        new.skills[i] = line(parent, new.below, WHITE)
+    end
     parts = new
+    place(false)
 end
 
 local function show(view)
+    local showCode = view.canLink and not view.linked
+    if parts.showCode ~= showCode then
+        place(showCode)
+    end
     parts.title.content = view.name or "Log in to start tracking"
     parts.total.content = "XP gained: " .. short(view.gained) .. "   " .. rate(view.perHour)
     parts.time.content = "Training time: " .. duration(view.active)
+    parts.status.content = view.status
+    parts.code.hidden = not showCode
+    parts.link.hidden = not showCode
+    parts.unlink.hidden = not view.linked
     for i, text in ipairs(parts.skills) do
         local entry = view.skills[i]
         if entry then
@@ -102,10 +126,6 @@ local function show(view)
             text.content = ""
         end
     end
-    parts.status.content = view.status
-    parts.code.hidden = view.linked or not view.canLink
-    parts.link.hidden = view.linked or not view.canLink
-    parts.unlink.hidden = not view.linked
 end
 
 function panel.isOpen()

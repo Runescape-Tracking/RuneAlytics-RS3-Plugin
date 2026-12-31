@@ -123,11 +123,11 @@ local function statusText(linked)
     if website.message then
         return website.message
     elseif not website.allowed() then
-        return "Your XP is tracked. Allow web access for this plugin to save it on runealytics.com."
+        return "Not saved. Allow web access for this plugin first."
     elseif linked then
-        return "Linked to runealytics.com" .. (settings.testWorld and " (test)." or ".")
+        return "Linked to runealytics.com" .. (settings.testWorld and " (test world)." or ".")
     end
-    return "Your XP is tracked. To keep your history, get a code on runealytics.com/rs3/plugin."
+    return "Not saved yet. Get a code on runealytics.com/rs3/plugin"
 end
 
 local function refreshPanel()

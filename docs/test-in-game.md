@@ -9,6 +9,7 @@ Plugins that are not approved yet only run on Jagex's test worlds. Nothing you d
    - `prf`
    - `pon runealytics`
    - `ppe runealytics httpAccess`
+   If the game says a permission could not be changed: `ppr runealytics`, then `ppe runealytics httpAccess` again.
 5. Open the Plugins window and press the RuneAlytics button ("R" or "RA").
 
 ## What to check
@@ -17,7 +18,7 @@ Plugins that are not approved yet only run on Jagex's test worlds. Nothing you d
 |---|---|
 | Open the panel | show your character's name, and fit in the window |
 | Train any skill, or type `!skilladdxp mining 1000` | show exactly that gain (1000, not 100 or 10000) |
-| Get a code on runealytics.com/rs3/plugin, type it in the panel | say "Linked" |
+| Get a code on runealytics.com/rs3/plugin, type it in the panel and press Link | say "Linked" |
 | Wait a minute after gaining XP | show the session on the website, marked "Test world" |
 | Log out to the lobby and back in | not count your existing XP as a gain |
 | Close and open the panel | keep counting |
