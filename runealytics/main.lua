@@ -3,6 +3,7 @@
 --
 --   settings.lua  every number the plugin uses
 --   tracker.lua   turns XP into sessions
+--   journal.lua   reads quests and achievements
 --   store.lua     what is kept on this computer
 --   website.lua   everything that is sent to runealytics.com
 --   panel.lua     the panel in the Plugins window
@@ -10,6 +11,8 @@ local settings = require("settings")
 local Tracker = require("tracker")
 local store = require("store")
 local website = require("website")
+local journal = require("journal")
+local json = require("json")
 local panel = require("panel")
 
 -- The website's name of each skill, and the game's.
@@ -36,6 +39,9 @@ local changed = false    -- the running session has XP that is not saved yet
 local unsent = false     -- the running session has XP that is not sent yet
 local lastSave, lastSend = 0, 0
 local lastHeartbeat = nil -- when the website last heard that "name" is playing; nil when it is not
+local journalAt = 0       -- when the next round of quests and achievements starts
+local journalNew = nil    -- quests and achievements the website does not have yet
+local journalSent = nil   -- the last ones it has, as text
 local inGame = true       -- false on the login screen and in the lobby
 
 -- The name as the website knows it: no colour tags, and normal spaces.
@@ -89,6 +95,8 @@ local function switchCharacter(newName)
     name = newName
     tracker = Tracker.new()
     website.message = nil
+    journal.reset()
+    journalAt, journalNew, journalSent = 0, nil, nil
     saved = store.sessions(name)
 end
 
@@ -108,7 +116,24 @@ local function readXp()
     end
 end
 
--- Sends one session: first those that ended, then the one that is running.
+-- Only for a linked character: nothing else uses it.
+local function readJournal()
+    if now < journalAt or journalNew or not website.allowed() or not store.token(name) then
+        return
+    end
+    local complete = journal.step()
+    if complete then
+        journalAt = now + settings.journalEvery
+        complete.test = settings.testWorld
+        complete.version = settings.version
+        if json.encode(complete) ~= journalSent then
+            journalNew = complete
+        end
+    end
+end
+
+-- Sends one thing: first the sessions that ended, then the one that is running, then
+-- quests and achievements.
 local function sendNext()
     if not name or not website.canSend(name, now) then
         return
@@ -131,6 +156,13 @@ local function sendNext()
         website.send(owner, store.pack(tracker.session, now), now, function(done)
             if not done and owner == name and tracker.session then
                 unsent = true
+            end
+        end)
+    elseif journalNew then
+        local body = journalNew
+        website.sendJournal(owner, body, now, function(done)
+            if done and journalNew == body then
+                journalSent, journalNew = json.encode(body), nil
             end
         end)
     end
@@ -222,6 +254,7 @@ Event.ServerLogic.Subscribe("runealyticsXp", function()
         saveRunning()
     end
     heartbeat()
+    readJournal()
     sendNext()
 end)
 

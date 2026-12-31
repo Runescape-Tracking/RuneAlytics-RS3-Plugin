@@ -1,7 +1,7 @@
 -- Every number the plugin uses, in one place. Times are in seconds.
 return {
     -- The same as "version" in plugin.json.
-    version = "0.3.0",
+    version = "0.4.0",
 
     -- true while developing on Jagex's test worlds: the website then shows the XP
     -- as a test and leaves it out of all totals. Set to false for a release.
@@ -13,13 +13,22 @@ return {
     -- XP that arrives later than this starts a new session.
     newSessionAfter = 30 * 60,
 
-    -- How often a session that changed is saved on this computer, and sent when linked.
+    -- How often a session that changed is saved on this computer.
     saveEvery = 30,
-    sendEvery = 30,
+
+    -- New XP is sent at once, but never more often than this.
+    sendEvery = 10,
 
     -- How often the website hears that this character is still playing.
     -- It shows the character as offline after 150 seconds without a word.
     heartbeatEvery = 60,
+
+    -- Quests and achievements: how many are read at a time (about every 0.6 seconds),
+    -- the pause between two rounds, and the highest numbers that are tried.
+    journalStep = 40,
+    journalEvery = 2 * 60,
+    lastQuest = 1000,
+    lastAchievement = 8000,
 
     -- Waiting time after a failed send. It doubles each time, up to the maximum.
     retryFirst = 60,

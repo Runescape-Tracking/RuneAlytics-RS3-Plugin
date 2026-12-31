@@ -22,7 +22,8 @@ Plugins that are not approved yet only run on Jagex's test worlds. Nothing you d
 | Get a code on runealytics.com/rs3/plugin, type it in the panel and press Link | show a green dot and "Linked" |
 | Open runealytics.com/rs3/plugin while playing | show your character as "Online now" |
 | Log out to the lobby, with that page still open | change to "Last seen" by itself |
-| Wait a minute after gaining XP | show the session on the website, marked "Test world" |
+| Gain XP with your RS3 profile open on runealytics.com | float up as a green "+XP" within 10 seconds |
+| Look at Quests on your RS3 profile, 3 minutes after logging in | show the same finished quests, quest points and achievements as the game |
 | Log out to the lobby and back in | not count your existing XP as a gain |
 | Close and open the panel | keep counting |
 | Unlink | show the code box again |

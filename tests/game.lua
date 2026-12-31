@@ -1,6 +1,6 @@
 -- A stand-in for the game, written from developer.runescape.com/rs. It has only what
 -- the plugin uses, and fails loudly when the plugin uses something undocumented.
-local game = { name = "Zezima", loggedIn = false, xp = {}, permission = true, db = {}, beats = {}, clock = 1800000000, requests = {}, components = {}, width = 200, height = 250 }
+local game = { name = "Zezima", loggedIn = false, xp = {}, permission = true, db = {}, beats = {}, journals = {}, quests = {}, achievements = {}, clock = 1800000000, requests = {}, components = {}, width = 200, height = 250 }
 
 local function strict(label, t)
     return setmetatable(t, { __index = function(_, k) error(label .. "." .. tostring(k) .. " is not in the documentation", 2) end })
@@ -44,12 +44,14 @@ PersistentDB = strict("PersistentDB", {
     IterateEntries = function(_, fn) local n = 0; for k, v in pairs(game.db) do n = n + 1; if fn(k, copy(v)) then break end end; return n end,
 })
 
+local function answerOk(r) r.responseCode = 200; r.data = '{"ok":true}'; r.done(r) end
 HTTPRequest = strict("HTTPRequest", { new = function(base, path)
     local r = { base = base, path = path, headers = {}, responseCode = 0, data = "" }
     function r:AddHeader(k, v) self.headers[k] = v end
     function r:Post(body, done) assert(game.permission, "no permission"); self.body = body; self.done = done
         -- Heartbeats apart, so that every other test counts only what it is about.
         if path:find("heartbeat", 1, true) then game.beats[#game.beats + 1] = self; if game.heart then game.heart(self) end; return end
+        if path:find("progress", 1, true) then game.journals[#game.journals + 1] = self; answerOk(self); return end
         game.requests[#game.requests + 1] = self
         if game.server then game.server(self) end end
     return r
@@ -77,7 +79,13 @@ local function component(kind) return { new = function(parent)
     return c
 end } end
 -- About 7 wide for each letter, and lines break at spaces only.
-config = strict("config", { Font = strict("Font", { MUSEO_SANS_15PT_REGULAR = { GetStringLineCount = function(_, t, width)
+-- Quests and achievements by their number. A number without one is an error, as the strictest reading.
+local function numbered(list, fields) return { FromID = function(n)
+    local e = game[list][n]; if not e then error("no config " .. n) end
+    return setmetatable({}, { __index = function(_, k) assert(fields[k], list .. " have no " .. k); return e[k] end })
+end } end
+config = strict("config", { Quest = numbered("quests", { name = 1, configName = 1, deprecated = 1, type = 1, questPoints = 1, difficulty = 1, isMembers = 1, hasStartedQuest = 1, hasFinishedQuest = 1 }),
+    Achievement = numbered("achievements", { name = 1, configName = 1, progress = 1, runeScore = 1 }), Font = strict("Font", { MUSEO_SANS_15PT_REGULAR = { GetStringLineCount = function(_, t, width)
     local lines, used = 1, 0
     for word in t:gmatch("%S+") do
         local w = #word * 7
@@ -123,9 +131,9 @@ function game.type(t) for _, c in ipairs(game.components) do if c.kind == "input
 -- Starts the plugin, as turning it on or reloading it does.
 function game.start()
     os.time = function() return game.clock end
-    for m in pairs(package.loaded) do if ({ settings = 1, json = 1, tracker = 1, store = 1, website = 1, panel = 1, main = 1 })[m] then package.loaded[m] = nil end end
-    game.requests, game.beats, handlers = {}, {}, {}
+    for m in pairs(package.loaded) do if ({ settings = 1, json = 1, journal = 1, tracker = 1, store = 1, website = 1, panel = 1, main = 1 })[m] then package.loaded[m] = nil end end
+    game.requests, game.beats, game.journals, handlers = {}, {}, {}, {}
     require("main")
 end
-function game.reset() game.db = {}; game.permission = true; game.server = nil; game.heart = nil; game.now = 10; game.loggedIn = false; game.closePanel(); game.start() end
+function game.reset() game.db = {}; game.permission = true; game.quests, game.achievements = {}, {}; game.server = nil; game.heart = nil; game.now = 10; game.loggedIn = false; game.closePanel(); game.start() end
 return game
