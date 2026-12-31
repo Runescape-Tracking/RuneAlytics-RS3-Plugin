@@ -119,15 +119,16 @@ local function sendNext()
     end
 end
 
-local function statusText(linked)
-    if website.message then
-        return website.message
+-- The connection in the panel: a short heading, and what to do or what went wrong.
+local function connection(linked)
+    if not name then
+        return "Not playing", "Log in to a character to start."
     elseif not website.allowed() then
-        return "Allow web access for this plugin to save your XP."
+        return "Web access is off", "Allow web access for this plugin to save your XP."
     elseif linked then
-        return settings.testWorld and "Linked (test world)" or "Linked and saving"
+        return settings.testWorld and "Linked (testing)" or "Linked", website.message or ""
     end
-    return "Get your code on runealytics.com/rs3/plugin"
+    return "Not linked", website.message or "Get your code on runealytics.com/rs3/plugin"
 end
 
 local function refreshPanel()
@@ -140,15 +141,16 @@ local function refreshPanel()
     end
     local gained = tracker.session and tracker.session.gained or 0
     local linked = name ~= nil and store.token(name) ~= nil
+    local heading, detail = connection(linked)
     panel.refresh({
-        playing = name ~= nil,
         gained = gained,
         perHour = tracker:perHour(gained, now),
         active = tracker:activeTime(now),
         skills = skills,
         linked = linked,
         canLink = name ~= nil and website.allowed(),
-        status = statusText(linked),
+        heading = heading,
+        detail = detail,
     })
 end
 

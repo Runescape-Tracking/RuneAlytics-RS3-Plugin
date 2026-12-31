@@ -1,27 +1,44 @@
 -- The panel in the game's Plugins window. It only shows what "view" gives it, and
--- calls "actions" when a button is pressed.
+-- calls "actions" when a button is pressed. From top to bottom:
 --
--- The window is small at first (about 200 x 250), so everything a player needs comes
--- first and only the list of skills may fall off the bottom.
+--   three tiles   XP, XP per hour and training time
+--   connection    linked or not, and the code box while it is not
+--   skills        as many as fit
+--   buttons       at the bottom of the window
 local settings = require("settings")
 
 local panel = {}
 
-local WHITE = Vector4.new(1.0, 1.0, 1.0, 1.0)
-local GREY = Vector4.new(0.7, 0.7, 0.7, 1.0)
-local GREEN = Vector4.new(0.35, 0.85, 0.45, 1.0)
-local CARD = Vector4.new(0.0, 0.0, 0.0, 0.45)
-local TRACK = Vector4.new(1.0, 1.0, 1.0, 0.12)
+local function hex(rgb, alpha)
+    return Vector4.new((rgb >> 16) / 255, (rgb >> 8 & 255) / 255, (rgb & 255) / 255, alpha or 1.0)
+end
 
-local MARGIN = 10
-local LINE = 20
-local BUTTON = 28
+local WHITE = hex(0xFFFFFF)
+local GREY = hex(0xA9B2BD)
+local GREEN = hex(0x4FD98A)
+local AMBER = hex(0xF2B84B)
+local TILE = hex(0x000000, 0.42)
+local EDGE = hex(0xFFFFFF, 0.10)
+
+local SKILL_COLOURS = {
+    attack = 0xEF4444, strength = 0x22C55E, defence = 0x5B9BFA, constitution = 0xF87171, ranged = 0x84CC16,
+    prayer = 0xF5B53D, magic = 0xB06BFA, cooking = 0xFB923C, woodcutting = 0x7DBB2C, fletching = 0x10B981,
+    fishing = 0x38B0EE, firemaking = 0xF97316, crafting = 0xA07CFA, smithing = 0x9AA3AF, mining = 0xA5B4C6,
+    herblore = 0x2FBF63, agility = 0x22C3DB, thieving = 0x9A5CF2, slayer = 0xE24A4A, farming = 0x4ADE80,
+    runecrafting = 0x60A5FA, hunter = 0xE08A1E, construction = 0xC4763A, summoning = 0x38BDF8,
+    dungeoneering = 0xD9772B, divination = 0xA78BFA, invention = 0xEAB308, archaeology = 0xC99A72, necromancy = 0x2DD4BF,
+}
+
+local MARGIN = 8
 local GAP = 6
-local SKILL = 27           -- one skill: a line of text and its bar
-local LETTERS = 22         -- about this many fit in one line
-local LONGEST_NAME = 12    -- a longer skill name would touch its number
+local LINE = 18
+local TILE_HEIGHT = 42
+local BUTTON = 26
+local SKILL = 36           -- one skill: two lines of text next to its icon, and its bar
+local ICON = 22
+local SMALLEST = 250       -- the height of the window when the game first opens it
 
-local parts = nil -- the texts and buttons of the open panel; nil while it is closed
+local parts = nil -- everything in the open panel; nil while it is closed
 
 -- 1234567 -> 1.23M
 local function short(number)
@@ -38,152 +55,217 @@ end
 local function duration(seconds)
     local minutes = math.floor(seconds / 60)
     if minutes < 60 then
-        return minutes .. " min"
+        return minutes .. "m"
     end
-    return math.floor(minutes / 60) .. " h " .. (minutes % 60) .. " min"
-end
-
-local function rate(perHour)
-    return perHour and short(perHour) .. "/h" or ""
+    return string.format("%dh %02dm", minutes // 60, minutes % 60)
 end
 
 local function skillName(skill)
-    local name = skill:sub(1, 1):upper() .. skill:sub(2)
-    return #name > LONGEST_NAME and name:sub(1, LONGEST_NAME - 2) .. "." or name
+    return skill:sub(1, 1):upper() .. skill:sub(2)
 end
 
-local function block(parent, colour, height)
+local function block(parent, colour, filled)
     local rectangle = ui.Rectangle.new(parent)
-    rectangle:SetSize(-2 * MARGIN, height, 1.0, 0.0)
     rectangle.colour = colour
-    rectangle.fill = true
+    rectangle.fill = filled
     return rectangle
 end
 
--- One line of text. "inset" is the space on both sides.
-local function text(parent, colour, inset, right)
+local function text(parent, colour, horizontal)
     local component = ui.Text.new(parent)
-    component:SetSize(-2 * inset, LINE, 1.0, 0.0)
     component.font = id.Font.MUSEO_SANS_15PT_REGULAR
     component.colour = colour
     component.content = ""
-    if right then
-        component:AlignTo(ui.AlignMode.BOTTOMRIGHT, ui.AlignMode.TOPLEFT)
-    end
+    component.isShadowed = true
+    component:AlignTo(horizontal or ui.AlignMode.TOPLEFT, ui.AlignMode.CENTRE)
     return component
 end
 
--- A button of half the width: two of them share a row.
+-- A picture is only decoration: the panel also works when the game can't load it.
+local function setImage(sprite, image)
+    pcall(function()
+        sprite.sprite = image
+    end)
+end
+
+-- A white picture from the "resources" folder in the given colour.
+local function picture(parent, image, colour, size)
+    local sprite = ui.Sprite.new(parent)
+    sprite:SetSize(size, size)
+    sprite.colour = colour
+    setImage(sprite, image)
+    return sprite
+end
+
 local function button(parent, label, onPress)
     local component = ui.Button.new(parent)
-    component:SetSize(-13, BUTTON, 0.5, 0.0)
     component.stylesheetID = id.StyleSheet.BUTTON_DEFAULT
     component.label = label
     component:Subscribe(ui.Hook.ONBUTTONPRESSED, onPress)
     return component
 end
 
--- Puts everything below the status text, which has 1 to 4 lines. The code box takes
--- no space while it is hidden.
-local function place(lines, showCode)
-    local y = parts.statusTop
-    parts.status:SetSize(-2 * MARGIN, lines * LINE, 1.0, 0.0)
-    y = y + lines * LINE + GAP
-    if showCode then
-        parts.code:SetPos(MARGIN, y)
-        y = y + BUTTON + GAP
+-- One of the three tiles at the top, each a third of the width.
+local function tile(parent, column, label, colour)
+    local share = 1 / 3
+    local spaces = (2 * MARGIN + 2 * GAP) / 3 -- what each tile gives up for the empty space
+    local x = math.floor(MARGIN + column * (GAP - spaces) + 0.5)
+    local width = -math.floor(spaces + 0.5)
+    local new = { background = block(parent, TILE, true), edge = block(parent, EDGE, false) }
+    new.value = text(parent, colour, ui.AlignMode.CENTRE)
+    new.label = text(parent, GREY, ui.AlignMode.CENTRE)
+    new.label.content = label
+    for _, component in ipairs({ new.background, new.edge }) do
+        component:SetPos(x, MARGIN, share * column, 0.0)
+        component:SetSize(width, TILE_HEIGHT, share, 0.0)
     end
-    parts.link:SetPos(MARGIN, y)
-    parts.unlink:SetPos(MARGIN, y)
-    parts.reset:SetPos(3, y, 0.5, 0.0)
-    y = y + BUTTON + GAP
-    for _, row in ipairs(parts.skills) do
-        row.name:SetPos(MARGIN, y)
-        row.gained:SetPos(MARGIN, y)
-        row.track:SetPos(MARGIN, y + LINE)
-        row.bar:SetPos(MARGIN, y + LINE)
-        y = y + SKILL
-    end
-    parts.lines, parts.showCode = lines, showCode
+    new.value:SetPos(x, MARGIN + 3, share * column, 0.0)
+    new.value:SetSize(width, LINE, share, 0.0)
+    new.label:SetPos(x, MARGIN + 3 + LINE, share * column, 0.0)
+    new.label:SetSize(width, LINE, share, 0.0)
+    return new
+end
+
+local function skillRow(parent)
+    return {
+        icon = picture(parent, Plugin.resources.skills.attack, WHITE, ICON),
+        name = text(parent, WHITE),
+        rate = text(parent, GREY),
+        gained = text(parent, GREEN, ui.AlignMode.BOTTOMRIGHT),
+        track = block(parent, EDGE, true),
+        bar = block(parent, WHITE, true),
+    }
 end
 
 -- Fills the empty layer the game gives us each time the panel opens.
 function panel.open(parent, actions)
-    local new = { skills = {} }
-    local y = MARGIN
-    local inset = MARGIN + GAP
-    new.card = block(parent, CARD, 2 * LINE + GAP)
-    new.card:SetPos(MARGIN, y)
-    new.total = text(parent, GREEN, inset)
-    new.total:SetPos(inset, y + 3)
-    new.rate = text(parent, GREEN, inset, true)
-    new.rate:SetPos(inset, y + 3)
-    new.time = text(parent, GREY, inset)
-    new.time:SetPos(inset, y + 3 + LINE)
+    local new = { parent = parent, skills = {} }
+    new.total = tile(parent, 0, "XP", GREEN)
+    new.rate = tile(parent, 1, "XP/h", WHITE)
+    new.time = tile(parent, 2, "Time", WHITE)
+
+    new.dot = picture(parent, Plugin.resources.dot, AMBER, 10)
+    new.heading = text(parent, WHITE)
     -- Shows at a glance which version the game is really running.
-    new.version = text(parent, GREY, inset, true)
-    new.version:SetPos(inset, y + 3 + LINE)
+    new.version = text(parent, GREY, ui.AlignMode.BOTTOMRIGHT)
     new.version.content = settings.version
-    y = y + 2 * LINE + 2 * GAP
+    new.detail = text(parent, GREY)
 
-    new.status = text(parent, GREY, MARGIN)
-    new.status:SetPos(MARGIN, y)
-    new.statusTop = y
-
-    -- Linking and unlinking share the same place; one of them is shown.
     new.code = ui.InputField.new(parent)
-    new.code:SetSize(-2 * MARGIN, BUTTON, 1.0, 0.0)
     new.code.stylesheetID = id.StyleSheet.INPUT_DEFAULT
     new.code:Setup(ui.TextContentVisibilityMode.VISIBLE, ui.InputFieldFilterMode.ALPHANUMERIC, 8)
-    new.code.emptyText = "Type your code here"
+    new.code.emptyText = "Your code"
     new.link = button(parent, "Link", function()
         actions.link(new.code.content)
     end)
-    new.unlink = button(parent, "Unlink", actions.unlink)
-    new.reset = button(parent, "New session", actions.newSession)
 
+    new.empty = text(parent, GREY, ui.AlignMode.CENTRE)
     for i = 1, settings.skillRows do
-        new.skills[i] = {
-            name = text(parent, WHITE, MARGIN),
-            gained = text(parent, WHITE, MARGIN, true),
-            track = block(parent, TRACK, 3),
-            bar = block(parent, GREEN, 3),
-        }
+        new.skills[i] = skillRow(parent)
     end
+
+    new.reset = button(parent, "New session", actions.newSession)
+    new.unlink = button(parent, "Unlink", actions.unlink)
     parts = new
-    place(2, false)
+end
+
+local function placeSkill(row, y)
+    local left = MARGIN + ICON + GAP
+    row.icon:SetPos(MARGIN, y + 5)
+    row.name:SetPos(left, y)
+    row.name:SetSize(-left - MARGIN, LINE, 1.0, 0.0)
+    row.rate:SetPos(left, y + LINE - 3)
+    row.rate:SetSize(-left - MARGIN, LINE - 2, 1.0, 0.0)
+    row.gained:SetPos(MARGIN, y)
+    row.gained:SetSize(-2 * MARGIN, LINE, 1.0, 0.0)
+    row.track:SetPos(MARGIN, y + SKILL - 5)
+    row.track:SetSize(-2 * MARGIN, 2, 1.0, 0.0)
+    row.bar:SetPos(MARGIN, y + SKILL - 5)
+end
+
+-- Puts everything below the tiles in its place. "lines" is the height of the detail text.
+local function place(lines, showCode, linked, height)
+    local y = MARGIN + TILE_HEIGHT + GAP
+    parts.dot:SetPos(MARGIN + 1, y + 4)
+    parts.heading:SetPos(MARGIN + 17, y)
+    parts.heading:SetSize(-2 * MARGIN - 17, LINE, 1.0, 0.0)
+    parts.version:SetPos(MARGIN, y)
+    parts.version:SetSize(-2 * MARGIN, LINE, 1.0, 0.0)
+    y = y + LINE
+    parts.detail:SetPos(MARGIN, y)
+    parts.detail:SetSize(-2 * MARGIN, math.max(1, lines) * LINE, 1.0, 0.0)
+    y = y + lines * LINE + GAP
+    if showCode then
+        parts.code:SetPos(MARGIN, y)
+        parts.code:SetSize(-2 * MARGIN - GAP - 56, BUTTON, 1.0, 0.0)
+        parts.link:SetPos(-MARGIN - 56, y, 1.0, 0.0)
+        parts.link:SetSize(56, BUTTON)
+        y = y + BUTTON + GAP
+    end
+
+    local bottom = height - MARGIN - BUTTON
+    parts.rowsThatFit = math.max(0, (bottom - y) // SKILL)
+    parts.empty:SetPos(MARGIN, y)
+    parts.empty:SetSize(-2 * MARGIN, math.max(LINE, bottom - y), 1.0, 0.0)
+    for _, row in ipairs(parts.skills) do
+        placeSkill(row, y)
+        y = y + SKILL
+    end
+
+    -- "New session" is wider, and takes the whole width while there is nothing to unlink.
+    parts.reset:SetPos(MARGIN, bottom)
+    parts.reset:SetSize(linked and -MARGIN - GAP // 2 or -2 * MARGIN, BUTTON, linked and 0.6 or 1.0, 0.0)
+    parts.unlink:SetPos(GAP // 2, bottom, 0.6, 0.0)
+    parts.unlink:SetSize(-MARGIN - GAP // 2, BUTTON, 0.4, 0.0)
 end
 
 local function showSkill(row, entry, most)
-    row.name.content = entry and skillName(entry.skill) or ""
-    row.gained.content = entry and (short(entry.gained) .. "  " .. rate(entry.perHour)) or ""
-    row.track.hidden = not entry
-    row.bar.hidden = not entry
-    if entry then
-        local share = entry.gained / most
-        row.bar:SetSize(math.floor(-2 * MARGIN * share), 3, share, 0.0)
+    for _, component in pairs(row) do
+        component.hidden = not entry
     end
+    if not entry then
+        return
+    end
+    local colour = hex(SKILL_COLOURS[entry.skill])
+    setImage(row.icon, Plugin.resources.skills[entry.skill])
+    row.icon.colour = colour
+    row.bar.colour = colour
+    row.name.content = skillName(entry.skill)
+    row.gained.content = "+" .. short(entry.gained)
+    row.rate.content = entry.perHour and short(entry.perHour) .. " / hour" or ""
+    local share = entry.gained / most
+    row.bar:SetSize(math.floor(-2 * MARGIN * share), 2, share, 0.0)
 end
 
 local function show(view)
+    local width = math.max(200, parts.parent.width) - 2 * MARGIN
+    local height = math.max(SMALLEST, parts.parent.height)
     local showCode = view.canLink and not view.linked
-    local lines = math.min(4, math.max(1, math.ceil(#view.status / LETTERS)))
-    if parts.showCode ~= showCode or parts.lines ~= lines then
-        place(lines, showCode)
+    local lines = view.detail == "" and 0 or config.Font.MUSEO_SANS_15PT_REGULAR:GetStringLineCount(view.detail, width)
+    local layout = table.concat({ lines, tostring(showCode), tostring(view.linked), height }, " ")
+    if parts.layout ~= layout then
+        place(lines, showCode, view.linked, height)
+        parts.layout = layout
     end
-    parts.total.content = short(view.gained) .. " XP"
-    parts.rate.content = rate(view.perHour)
-    parts.time.content = view.playing and duration(view.active) .. " of training" or "Log in to start"
-    parts.status.content = view.status
+
+    parts.total.value.content = short(view.gained)
+    parts.rate.value.content = view.perHour and short(view.perHour) or "-"
+    parts.time.value.content = duration(view.active)
+    parts.dot.colour = view.linked and GREEN or AMBER
+    parts.heading.content = view.heading
+    parts.detail.content = view.detail
     parts.code.hidden = not showCode
     parts.link.hidden = not showCode
     parts.unlink.hidden = not view.linked
+
+    parts.empty.hidden = #view.skills > 0 or parts.rowsThatFit == 0
+    parts.empty.content = "Train a skill to start"
     local most = 1
     for _, entry in ipairs(view.skills) do
         most = math.max(most, entry.gained)
     end
     for i, row in ipairs(parts.skills) do
-        showSkill(row, view.skills[i], most)
+        showSkill(row, i <= parts.rowsThatFit and view.skills[i] or nil, most)
     end
 end
 
@@ -194,8 +276,15 @@ end
 -- The game removes our texts when the window closes and does not tell us. Writing to
 -- them then fails, and the panel counts as closed until it is opened again.
 function panel.refresh(view)
-    if parts and not pcall(show, view) then
+    if not parts then
+        return
+    end
+    local ok, problem = pcall(show, view)
+    if not ok then
         parts = nil
+        if settings.testWorld then
+            print("RuneAlytics panel closed: " .. tostring(problem))
+        end
     end
 end
 

@@ -1,6 +1,6 @@
 -- A stand-in for the game, written from developer.runescape.com/rs. It has only what
 -- the plugin uses, and fails loudly when the plugin uses something undocumented.
-local game = { name = "Zezima", loggedIn = false, xp = {}, permission = true, db = {}, clock = 1800000000, requests = {}, components = {} }
+local game = { name = "Zezima", loggedIn = false, xp = {}, permission = true, db = {}, clock = 1800000000, requests = {}, components = {}, width = 200, height = 250 }
 
 local function strict(label, t)
     return setmetatable(t, { __index = function(_, k) error(label .. "." .. tostring(k) .. " is not in the documentation", 2) end })
@@ -14,7 +14,15 @@ for i, n in ipairs({ "ATTACK", "DEFENCE", "STRENGTH", "HITPOINTS", "RANGED", "PR
 end
 GameState = strict("GameState", { BOOT = 0, INIT = 1, LOGINSCREEN = 10, LOBBY = 20, ACCOUNT_CREATE = 23, GAME = 30, RECONNECTING = 35, RECONNECTING_FULL = 36, SWITCH_WORLD = 37, LOADING = 40 })
 PluginPermissions = strict("PluginPermissions", { httpAccess = 1, chatAccess = 2, trackingAccess = 3 })
-Plugin = strict("Plugin", { urls = strict("Plugin.urls", { site = "https://runealytics.com" }), HasPermission = function(p) return p == 1 and game.permission end })
+local function image(name) return { image = name } end
+local skillImages = {}
+for _, n in ipairs({ "attack", "defence", "strength", "constitution", "ranged", "prayer", "magic", "cooking", "woodcutting", "fletching", "fishing",
+    "firemaking", "crafting", "smithing", "mining", "herblore", "agility", "thieving", "slayer", "farming", "runecrafting", "hunter",
+    "construction", "summoning", "dungeoneering", "divination", "invention", "archaeology", "necromancy" }) do
+    local f = assert(io.open("runealytics/resources/skills/" .. n .. ".png"), "no picture of " .. n); f:close()
+    skillImages[n] = image("skills/" .. n .. ".png")
+end
+Plugin = strict("Plugin", { resources = strict("resources", { dot = image("dot.png"), skills = strict("skills", skillImages) }), urls = strict("Plugin.urls", { site = "https://runealytics.com" }), HasPermission = function(p) return p == 1 and game.permission end })
 
 Player = strict("Player", {
     IsAvailable = function() return game.loggedIn end,
@@ -56,16 +64,25 @@ local function component(kind) return { new = function(parent)
     assert(parent == game.layer)
     local real = { kind = kind, hidden = false, content = "" }
     -- x, y, w and h as they come out in the window the game opens at first.
-    function real:SetPos(x, y, px) self.x = x + 200 * (px or 0); self.y = y end
-    function real:SetSize(w, h, pw) self.w = w + 200 * (pw or 0); self.h = h end
-    function real:AlignTo(h) self.right = h == 2 end
+    function real:SetPos(x, y, px) self.x = x + game.width * (px or 0); self.y = y end
+    function real:SetSize(w, h, pw) self.w = w + game.width * (pw or 0); self.h = h end
+    function real:AlignTo(h) self.right = h == 2; self.centred = h == 1 end
     function real:Setup() end
     function real:Subscribe(_, fn) self.press = fn end
     local c = setmetatable({}, { __index = real, __newindex = function(_, k, v) if real.gone then error("component is gone") end; real[k] = v end })
     game.components[#game.components + 1] = real
     return c
 end } end
-ui = strict("ui", { Text = component("text"), Rectangle = component("rectangle"), AlignMode = strict("AlignMode", { TOPLEFT = 0, CENTRE = 1, BOTTOMRIGHT = 2, JUSTIFY = 3 }), Button = component("button"), InputField = component("input"),
+-- About 7 wide for each letter, and lines break at spaces only.
+config = strict("config", { Font = strict("Font", { MUSEO_SANS_15PT_REGULAR = { GetStringLineCount = function(_, t, width)
+    local lines, used = 1, 0
+    for word in t:gmatch("%S+") do
+        local w = #word * 7
+        if used > 0 and used + 7 + w > width then lines, used = lines + 1, w else used = used + (used > 0 and 7 or 0) + w end
+    end
+    return lines
+end } }) })
+ui = strict("ui", { Sprite = component("sprite"), Text = component("text"), Rectangle = component("rectangle"), AlignMode = strict("AlignMode", { TOPLEFT = 0, CENTRE = 1, BOTTOMRIGHT = 2, JUSTIFY = 3 }), Button = component("button"), InputField = component("input"),
     Hook = strict("Hook", { ONBUTTONPRESSED = 1 }), TextContentVisibilityMode = strict("V", { VISIBLE = 1 }), InputFieldFilterMode = strict("F", { ALPHANUMERIC = 1 }) })
 
 function game.fire(e, payload) handlers[e](payload) end
@@ -83,14 +100,14 @@ end
 function game.state(new) local old = game.now or 10; game.now = new; game.loggedIn = new == 30; game.fire("GameStateChanged", { oldState = old, newState = new }) end
 function game.login(name, xp) game.name = name; game.xp = { [3] = 1154, [14] = 0 }; for k, v in pairs(xp or {}) do game.xp[k] = v end; game.state(30); game.run(2) end
 function game.gain(skill, n) game.xp[skill] = (game.xp[skill] or 0) + n; game.run(0.6) end
-function game.openPanel() game.closePanel(); game.layer = {}; game.fire("ContentLayerReady", { component = game.layer }) end
+function game.openPanel() game.closePanel(); game.layer = { width = game.width, height = game.height }; game.fire("ContentLayerReady", { component = game.layer }) end
 function game.closePanel() for _, c in ipairs(game.components) do c.gone = true end; game.components = {} end
 -- What the player reads, one row per line.
 function game.text()
     local rows = {}
     for i, c in ipairs(game.components) do
         local t = c.kind == "button" and "[" .. c.label .. "]" or c.content
-        if not c.hidden and c.kind ~= "rectangle" and t ~= "" then rows[#rows + 1] = { y = c.y, x = c.right and 999 or c.x, i = i, t = t } end
+        if not c.hidden and c.kind ~= "rectangle" and c.kind ~= "sprite" and t ~= "" then rows[#rows + 1] = { y = c.y, x = c.right and 999 or c.x, i = i, t = t } end
     end
     table.sort(rows, function(a, b) if a.y ~= b.y then return a.y < b.y elseif a.x ~= b.x then return a.x < b.x end return a.i < b.i end)
     local t = "\n"

@@ -3,16 +3,20 @@ package.path = "runealytics/?.lua;tests/?.lua;" .. package.path
 local game = require("game")
 local MINING, HP = 14, 3
 local count, failed = 0, 0
+local say = print; print = function() end -- the plugin's own lines in the game's console
 
 local function test(label, fn)
     count = count + 1
     game.reset()
     local ok, err = xpcall(fn, debug.traceback)
-    if not ok then failed = failed + 1; print("FAILED " .. label .. "\n" .. err) else print("ok     " .. label) end
+    if not ok then failed = failed + 1; say("FAILED " .. label .. "\n" .. err) else say("ok     " .. label) end
 end
 local function has(text, part) assert(text:find(part, 1, true), "expected '" .. part .. "' in:\n" .. text) end
 local function hasNot(text, part) assert(not text:find(part, 1, true), "did not expect '" .. part .. "' in:\n" .. text) end
 local function is(a, b) assert(a == b, "expected " .. tostring(b) .. ", got " .. tostring(a)) end
+
+-- The first tile.
+local function xp(n) has(game.text(), "\n" .. n .. " ") end
 
 local function answer(code, body) return function(r) r.responseCode = code; r.data = body or '{"ok":true}'; r.done(r) end end
 local function savedSessions() local n = 0; for k in pairs(game.db) do if k:find("^session:") then n = n + 1 end end; return n end
@@ -26,7 +30,7 @@ test("XP and XP per hour are tracked without a link, and nothing is sent", funct
     game.login("Zezima", { [MINING] = 50000 })
     game.openPanel()
     game.gain(MINING, 1000); game.run(119.4); game.gain(MINING, 2000); game.run(5)
-    has(game.text(), "\n3000 XP"); has(game.text(), "Mining 3000"); has(game.text(), "/h")
+    xp("3000"); has(game.text(), "Mining +3000"); has(game.text(), " / hour")
     is(#game.requests, 0)
 end)
 
@@ -37,7 +41,7 @@ test("the XP you log in with, and XP from elsewhere, is not a gain", function()
     game.xp[MINING] = game.xp[MINING] + 70000 -- on mobile
     game.state(30); game.run(2)
     game.gain(MINING, 50); game.openPanel()
-    has(game.text(), "\n150 XP")
+    xp("150")
 end)
 
 test("logging out through a loading screen also forgets the XP", function()
@@ -45,13 +49,13 @@ test("logging out through a loading screen also forgets the XP", function()
     game.state(40); game.state(20); game.run(5)
     game.xp[MINING] = 90000
     game.state(30); game.run(2); game.openPanel()
-    has(game.text(), "\n0 XP")
+    xp("0")
 end)
 
 test("skills that arrive late after logging in are not a gain", function()
     game.name = "Zezima"; game.xp = {}; game.state(30); game.run(3)
     game.xp = { [HP] = 1154, [MINING] = 50000 }; game.run(3); game.openPanel()
-    has(game.text(), "\n0 XP")
+    xp("0")
 end)
 
 test("linking sends the code and the name, and saves the login for that character", function()
@@ -60,9 +64,9 @@ test("linking sends the code and the name, and saves the login for that characte
     game.openPanel(); game.type(" abcd2345 "); game.press("Link")
     local r = game.requests[1]
     is(r.base .. r.path, "https://runealytics.com/api/rs3/plugin/link")
-    is(r.body, '{"name":"Iron Bob","verification_code":"ABCD2345","version":"0.1.3"}')
+    is(r.body, '{"name":"Iron Bob","verification_code":"ABCD2345","version":"0.2.0"}')
     is(game.db["token:iron bob"], "secret")
-    has(game.text(), "Linked."); has(game.text(), "[Unlink]"); hasNot(game.text(), "[Link]")
+    has(game.text(), "Linked (testing)"); has(game.text(), "[Unlink]"); hasNot(game.text(), "[Link]")
 end)
 
 test("a wrong code shows what the website says", function()
@@ -121,7 +125,7 @@ test("characters on one computer stay apart", function()
     game.state(20); game.login("Durial321", { [MINING] = 1000 })
     game.server = answer(200); game.gain(MINING, 5); game.run(200)
     is(#game.requests, 0) -- Durial321 is not linked, and Zezima's session waits
-    game.openPanel(); has(game.text(), "\n5 XP"); has(game.text(), "[Link]")
+    game.openPanel(); xp("5"); has(game.text(), "[Link]")
     game.state(20); game.login("Zezima", { [MINING] = 50700 }); game.run(5)
     has(game.requests[1].body, '"gained":700'); is(game.requests[1].headers.Authorization, "Bearer secretZezima")
 end)
@@ -137,7 +141,7 @@ end)
 test("a link that ended on the website stops the sending and keeps tracking", function()
     game.login("Zezima", { [MINING] = 50000 }); link(); game.server = answer(401, '{"ok":false,"message":"This game is no longer linked."}')
     game.run(60); game.gain(MINING, 700); game.run(300)
-    is(#game.requests, 1); game.openPanel(); has(game.text(), "no longer linked"); has(game.text(), "\n700 XP"); has(game.text(), "[Link]")
+    is(#game.requests, 1); game.openPanel(); has(game.text(), "no longer linked"); xp("700"); has(game.text(), "[Link]")
 end)
 
 test("a session the website can never read is not sent forever", function()
@@ -159,31 +163,45 @@ end)
 
 test("a long break starts a new session, a short one does not count as training", function()
     game.login("Zezima", { [MINING] = 50000 }); game.gain(MINING, 100); game.run(1200); game.gain(MINING, 100); game.openPanel()
-    has(game.text(), "\n200 XP"); has(game.text(), "5 min of training")
-    game.run(1900); game.gain(MINING, 30); game.openPanel(); has(game.text(), "\n30 XP"); is(savedSessions(), 1)
+    xp("200"); has(game.text(), "200 2400 5m")
+    game.run(1900); game.gain(MINING, 30); game.openPanel(); xp("30"); is(savedSessions(), 1)
 end)
 
-test("in the window the game opens at first, everything but the skills fits and nothing overlaps", function()
+test("in every window everything fits, nothing overlaps, and a bigger one shows more skills", function()
     local function check(what)
         local solid = {}
         for _, c in ipairs(game.components) do
-            if not c.hidden and c.kind ~= "rectangle" then
-                assert(c.x >= 0 and c.x + c.w <= 200, what .. ": too wide")
-                if c.kind == "button" or c.kind == "input" then assert(c.y + c.h <= 245, what .. ": below the window at " .. c.y + c.h) end
-                if c.content ~= "" or c.kind == "button" then solid[#solid + 1] = c end
+            if not c.hidden and c.kind ~= "rectangle" and (c.kind ~= "text" or c.content ~= "") then
+                assert(c.x >= 0 and c.x + c.w <= game.width, what .. ": too wide")
+                assert(c.y + c.h <= game.height, what .. ": below the window at " .. c.y + c.h)
+                solid[#solid + 1] = c
             end
+        end
+        -- Where the letters are, not the whole box around them. Lines of one skill stand close together.
+        local function area(c)
+            local w = c.kind == "text" and c.h <= 18 and #c.content * 7 or c.w
+            assert(w <= c.w, what .. ": '" .. (c.content or "") .. "' does not fit in " .. c.w)
+            local x = c.right and c.x + c.w - w or c.centred and c.x + (c.w - w) / 2 or c.x
+            return x, x + w, c.kind == "text" and c.y + 2 or c.y, c.kind == "text" and c.y + c.h - 2 or c.y + c.h
         end
         for i, a in ipairs(solid) do for j = i + 1, #solid do
             local b = solid[j]
-            local sameRow = a.kind == "text" and b.kind == "text" and a.y == b.y and a.right ~= b.right
-            assert(sameRow or a.y + a.h <= b.y or b.y + b.h <= a.y or a.x + a.w <= b.x or b.x + b.w <= a.x, what .. ": '" .. (a.content or "") .. "' and '" .. (b.content or "") .. "' overlap")
+            local ax, ar, ay, ab = area(a); local bx, br, by, bb = area(b)
+            assert(ab <= by or bb <= ay or ar <= bx or br <= ax, what .. ": '" .. (a.content or "") .. "' and '" .. (b.content or "") .. "' overlap")
         end end
     end
-    game.login("Zezima", { [MINING] = 50000 }); game.gain(MINING, 700); game.gain(HP, 300); game.openPanel()
-    check("not linked"); has(game.text(), "[Link] [New session]"); has(game.text(), "Get your code"); has(game.text(), "of training 0.1.3"); hasNot(game.text(), "Zezima")
-    game.server = answer(403, '{"ok":false,"message":"That code is wrong or too old. Get a new one on runealytics.com."}'); game.type("WRONG222"); game.press("Link"); check("wrong code")
-    link(); game.openPanel(); check("linked"); has(game.text(), "[Unlink] [New session]")
-    game.permission = false; game.openPanel(); check("no web access")
+    local function rows() local n = 0; for _, c in ipairs(game.components) do if c.kind == "sprite" and not c.hidden then n = n + 1 end end; return n - 1 end
+    game.login("Zezima", { [MINING] = 50000 }); game.openPanel(); check("nothing trained"); has(game.text(), "Train a skill"); hasNot(game.text(), "Zezima")
+    for s = 0, 9 do game.gain(s, 700 - s) end; game.run(90)
+    for _, size in ipairs({ { 200, 250 }, { 260, 420 }, { 400, 700 } }) do
+        game.width, game.height = size[1], size[2]; game.permission = true; game.server = nil; game.db["token:zezima"] = nil; game.run(200)
+        game.openPanel(); check("not linked"); has(game.text(), "[Link]"); has(game.text(), "[New session]"); has(game.text(), "Get your code"); has(game.text(), " 0.2.0")
+        game.server = answer(403, '{"ok":false,"message":"That code is wrong or too old. Get a new one on runealytics.com."}'); game.type("WRONG222"); game.press("Link"); check("wrong code")
+        link(); game.openPanel(); check("linked"); has(game.text(), "[New session] [Unlink]")
+        assert(rows() >= (size[2] == 250 and 2 or 7), "skills shown: " .. rows())
+        game.permission = false; game.openPanel(); check("no web access")
+    end
+    game.width, game.height = 200, 250
 end)
 
 test("the code box appears as soon as web access is allowed, with the panel open", function()
@@ -193,7 +211,7 @@ end)
 
 test("closing the panel is harmless and it opens again", function()
     game.login("Zezima", { [MINING] = 50000 }); game.openPanel(); game.closePanel(); game.gain(MINING, 9); game.run(5)
-    game.openPanel(); has(game.text(), "\n9 XP")
+    game.openPanel(); xp("9")
 end)
 
 test("no more than 50 sessions are kept on the computer", function()
@@ -208,5 +226,5 @@ test("the version is the same in both files and the site is the only address", f
     local n = 0; for url in manifest:gmatch("https?://[%w%.]+") do n = n + 1; is(url, "https://runealytics.com") end; is(n, 1)
 end)
 
-print(string.format("%d tests, %d failed", count, failed))
+say(string.format("%d tests, %d failed", count, failed))
 os.exit(failed == 0)
