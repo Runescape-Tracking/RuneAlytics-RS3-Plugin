@@ -1,0 +1,12 @@
+{
+    "name": "RuneAlytics",
+    "version": "0.1.0",
+    "contactEmailAddress": "support@runealytics.com",
+    "requiredDependencies": {},
+    "optionalDependencies": {},
+    "requiredPermissions": [],
+    "optionalPermissions": [ "httpAccess" ],
+    "urls": { "site": "https://runealytics.com" },
+    "hasSettingsIcon": false,
+    "hasRibbonIcon": true
+}

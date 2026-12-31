@@ -1,0 +1,26 @@
+# Testing in the game
+
+Plugins that are not approved yet only run on Jagex's test worlds. Nothing you do there changes your real character.
+
+1. Open the test version of the game: the "Jagex Launcher beta" button on https://runescape.wiki/w/Plugin
+2. In the lobby press "import save" and log in.
+3. Copy the folder `runealytics` into `dev_plugins`, inside the test game's folder. On Windows that is `C:\ProgramData\Jagex\RuneScape-BETA\dev_plugins\runealytics`. Create `dev_plugins` if it is not there. `main.lua` must be directly inside `runealytics`.
+4. In the game press Alt and the key under Esc. Type these one at a time:
+   - `prf`
+   - `pon runealytics`
+   - `ppe runealytics httpAccess`
+5. Open the Plugins window and press the RuneAlytics button ("R" or "RA").
+
+## What to check
+
+| Do this | It should |
+|---|---|
+| Open the panel | show your character's name, and fit in the window |
+| Train any skill, or type `!skilladdxp mining 1000` | show exactly that gain (1000, not 100 or 10000) |
+| Get a code on runealytics.com/rs3/plugin, type it in the panel | say "Linked" |
+| Wait a minute after gaining XP | show the session on the website, marked "Test world" |
+| Log out to the lobby and back in | not count your existing XP as a gain |
+| Close and open the panel | keep counting |
+| Unlink | show the code box again |
+
+If something is wrong, open the console again (Alt and the key under Esc) and take a picture of the red text.

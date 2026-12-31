@@ -1,0 +1,218 @@
+-- RuneAlytics for RuneScape: tracks the XP you gain, and can save your sessions on
+-- runealytics.com. The tracker works without the website.
+--
+--   settings.lua  every number the plugin uses
+--   tracker.lua   turns XP into sessions
+--   store.lua     what is kept on this computer
+--   website.lua   everything that is sent to runealytics.com
+--   panel.lua     the panel in the Plugins window
+local settings = require("settings")
+local Tracker = require("tracker")
+local store = require("store")
+local website = require("website")
+local panel = require("panel")
+
+-- The website's name of each skill, and the game's.
+local SKILLS = {
+    attack = SkillType.ATTACK, defence = SkillType.DEFENCE, strength = SkillType.STRENGTH,
+    constitution = SkillType.HITPOINTS, ranged = SkillType.RANGED, prayer = SkillType.PRAYER,
+    magic = SkillType.MAGIC, cooking = SkillType.COOKING, woodcutting = SkillType.WOODCUTTING,
+    fletching = SkillType.FLETCHING, fishing = SkillType.FISHING, firemaking = SkillType.FIREMAKING,
+    crafting = SkillType.CRAFTING, smithing = SkillType.SMITHING, mining = SkillType.MINING,
+    herblore = SkillType.HERBLORE, agility = SkillType.AGILITY, thieving = SkillType.THIEVING,
+    slayer = SkillType.SLAYER, farming = SkillType.FARMING, runecrafting = SkillType.RUNECRAFTING,
+    hunter = SkillType.HUNTER, construction = SkillType.CONSTRUCTION, summoning = SkillType.SUMMONING,
+    dungeoneering = SkillType.DUNGEONEERING, divination = SkillType.DIVINATION,
+    invention = SkillType.INVENTION, archaeology = SkillType.ARCHAEOLOGY, necromancy = SkillType.NECROMANCY,
+}
+
+local TICKS_PER_SECOND = 50 -- the game's fixed speed for the Logic event
+
+local now = 0            -- the plugin's own clock, in seconds
+local name = nil         -- the character that is playing, or nil
+local tracker = Tracker.new()
+local saved = {}         -- finished sessions of this character the website does not have
+local changed = false    -- the running session has XP that is not saved yet
+local unsent = false     -- the running session has XP that is not sent yet
+local lastSave, lastSend = 0, 0
+
+-- The name as the website knows it: no colour tags, and normal spaces.
+local function characterName()
+    local entity = Player.GetEntity()
+    if not entity or not entity.isValid then
+        return nil
+    end
+    local plain = entity.displayName:gsub("<[^>]*>", ""):gsub("\194\160", " "):gsub("^%s+", ""):gsub("%s+$", "")
+    return plain ~= "" and plain or nil
+end
+
+local function saveRunning()
+    if name and changed and tracker.session then
+        store.save(name, store.pack(tracker.session, now))
+        changed = false
+    end
+    lastSave = now
+end
+
+-- Puts a session that ended with the others that wait for the website.
+local function keep(session)
+    if name and session then
+        local packed = store.pack(session, now)
+        store.save(name, packed)
+        saved[#saved + 1] = packed
+        while #saved > settings.maxSaved do
+            store.remove(name, table.remove(saved, 1))
+        end
+    end
+    changed, unsent = false, false
+end
+
+local function switchCharacter(newName)
+    keep(tracker:finish())
+    name = newName
+    tracker = Tracker.new()
+    website.message = nil
+    saved = store.sessions(name)
+end
+
+local function readXp()
+    -- Every character has XP in Constitution. Without it the game has not sent the skills yet.
+    if Player.GetXPUncapped(SkillType.HITPOINTS) <= 0 then
+        return
+    end
+    for skill, id in pairs(SKILLS) do
+        local gain, ended = tracker:update(skill, Player.GetXPUncapped(id), now)
+        if ended then
+            keep(ended)
+        end
+        if gain > 0 then
+            changed, unsent = true, true
+        end
+    end
+end
+
+-- Sends one session: first those that ended, then the one that is running.
+local function sendNext()
+    if not name or not website.canSend(name, now) then
+        return
+    end
+    local owner = name
+    if saved[1] then
+        local first = saved[1]
+        website.send(owner, first, now, function(done)
+            if done then
+                store.remove(owner, first)
+                -- The player may have switched character in the meantime.
+                if saved[1] == first then
+                    table.remove(saved, 1)
+                end
+            end
+        end)
+    elseif unsent and now - lastSend >= settings.sendEvery then
+        lastSend = now
+        unsent = false
+        website.send(owner, store.pack(tracker.session, now), now, function(done)
+            if not done and owner == name and tracker.session then
+                unsent = true
+            end
+        end)
+    end
+end
+
+local function statusText(linked)
+    if website.message then
+        return website.message
+    elseif not website.allowed() then
+        return "Your XP is tracked. Allow web access for this plugin to save it on runealytics.com."
+    elseif linked then
+        return "Linked to runealytics.com" .. (settings.testWorld and " (test)." or ".")
+    end
+    return "Your XP is tracked. To keep your history, get a code on runealytics.com/rs3/plugin."
+end
+
+local function refreshPanel()
+    if not panel.isOpen() then
+        return
+    end
+    local skills = tracker:trained()
+    for _, entry in ipairs(skills) do
+        entry.perHour = tracker:perHour(entry.gained, now)
+    end
+    local gained = tracker.session and tracker.session.gained or 0
+    local linked = name ~= nil and store.token(name) ~= nil
+    panel.refresh({
+        name = name,
+        gained = gained,
+        perHour = tracker:perHour(gained, now),
+        active = tracker:activeTime(now),
+        skills = skills,
+        linked = linked,
+        canLink = name ~= nil and website.allowed(),
+        status = statusText(linked),
+    })
+end
+
+local actions = {}
+
+function actions.newSession()
+    keep(tracker:finish())
+    refreshPanel()
+end
+
+function actions.link(code)
+    code = (code or ""):gsub("%s", ""):upper()
+    if #code ~= 8 then
+        website.message = "The code has 8 characters."
+    elseif name then
+        website.link(name, code, now)
+    end
+    refreshPanel()
+end
+
+function actions.unlink()
+    if name then
+        website.unlink(name, now)
+    end
+    refreshPanel()
+end
+
+local ticks = 0
+Event.Logic.Subscribe("runealyticsClock", function()
+    ticks = ticks + 1
+    now = ticks / TICKS_PER_SECOND
+    if ticks % TICKS_PER_SECOND == 0 then
+        refreshPanel()
+    end
+end)
+
+-- About every 0.6 seconds while the game is running.
+Event.ServerLogic.Subscribe("runealyticsXp", function()
+    if not Player.IsAvailable() then
+        return
+    end
+    local current = characterName()
+    if not current then
+        return
+    end
+    if current ~= name then
+        switchCharacter(current)
+    end
+    readXp()
+    if now - lastSave >= settings.saveEvery then
+        saveRunning()
+    end
+    sendNext()
+end)
+
+Event.GameStateChanged.Subscribe("runealyticsState", function(event)
+    if event.newState ~= GameState.GAME and event.newState ~= GameState.LOADING then
+        saveRunning()
+        -- XP gained while away is not part of the session.
+        tracker:forgetXp()
+    end
+end)
+
+Event.ContentLayerReady.Subscribe("runealyticsPanel", function(event)
+    panel.open(event.component, actions)
+    refreshPanel()
+end)

@@ -1,0 +1,98 @@
+-- A stand-in for the game, written from developer.runescape.com/rs. It has only what
+-- the plugin uses, and fails loudly when the plugin uses something undocumented.
+local game = { name = "Zezima", loggedIn = false, xp = {}, permission = true, db = {}, clock = 1800000000, requests = {}, components = {} }
+
+local function strict(label, t)
+    return setmetatable(t, { __index = function(_, k) error(label .. "." .. tostring(k) .. " is not in the documentation", 2) end })
+end
+
+SkillType = strict("SkillType", {})
+for i, n in ipairs({ "ATTACK", "DEFENCE", "STRENGTH", "HITPOINTS", "RANGED", "PRAYER", "MAGIC", "COOKING", "WOODCUTTING", "FLETCHING", "FISHING",
+    "FIREMAKING", "CRAFTING", "SMITHING", "MINING", "HERBLORE", "AGILITY", "THIEVING", "SLAYER", "FARMING", "RUNECRAFTING", "HUNTER",
+    "CONSTRUCTION", "SUMMONING", "DUNGEONEERING", "DIVINATION", "INVENTION", "ARCHAEOLOGY", "NECROMANCY" }) do
+    SkillType[n] = i - 1
+end
+GameState = strict("GameState", { BOOT = 0, INIT = 1, LOGINSCREEN = 10, LOBBY = 20, ACCOUNT_CREATE = 23, GAME = 30, RECONNECTING = 35, RECONNECTING_FULL = 36, SWITCH_WORLD = 37, LOADING = 40 })
+PluginPermissions = strict("PluginPermissions", { httpAccess = 1, chatAccess = 2, trackingAccess = 3 })
+Plugin = strict("Plugin", { urls = strict("Plugin.urls", { site = "https://runealytics.com" }), HasPermission = function(p) return p == 1 and game.permission end })
+
+Player = strict("Player", {
+    IsAvailable = function() return game.loggedIn end,
+    GetEntity = function() return game.loggedIn and { isValid = true, displayName = game.name } or nil end,
+    GetXPUncapped = function(s) assert(type(s) == "number"); return game.xp[s] or 0 end,
+})
+
+local function copy(v)
+    if type(v) ~= "table" then return v end
+    local c = {}
+    for k, x in pairs(v) do assert(type(k) == "string", "saved tables need named entries"); c[k] = copy(x) end
+    return c
+end
+local function setter(kind) return function(_, k, v) assert(type(v) == kind, k .. " should be a " .. kind); game.db[k] = copy(v); return true end end
+PersistentDB = strict("PersistentDB", {
+    SetString = setter("string"), SetStructuredData = setter("table"),
+    GetString = function(_, k) local v = game.db[k]; return type(v) == "string" and v or nil end,
+    Delete = function(_, k) local had = game.db[k] ~= nil; game.db[k] = nil; return had end,
+    IterateEntries = function(_, fn) local n = 0; for k, v in pairs(game.db) do n = n + 1; if fn(k, copy(v)) then break end end; return n end,
+})
+
+HTTPRequest = strict("HTTPRequest", { new = function(base, path)
+    local r = { base = base, path = path, headers = {}, responseCode = 0, data = "" }
+    function r:AddHeader(k, v) self.headers[k] = v end
+    function r:Post(body, done) assert(game.permission, "no permission"); self.body = body; self.done = done; game.requests[#game.requests + 1] = self
+        if game.server then game.server(self) end end
+    return r
+end })
+
+local handlers = {}
+Event = setmetatable({}, { __index = function(_, e)
+    assert(({ Logic = 1, ServerLogic = 1, GameStateChanged = 1, ContentLayerReady = 1 })[e], e .. " is not a known event")
+    return { Subscribe = function(_, fn) handlers[e] = fn end }
+end })
+
+Vector4 = { new = function(...) return { ... } end }
+id = { Font = strict("Font", { MUSEO_SANS_15PT_REGULAR = 1 }), StyleSheet = strict("StyleSheet", { BUTTON_DEFAULT = 1, INPUT_DEFAULT = 2 }) }
+local function component(kind) return { new = function(parent)
+    assert(parent == game.layer)
+    local real = { kind = kind, hidden = false, content = "" }
+    function real:SetPos(x, y) self.y = y end
+    function real:SetSize(_, h) self.h = h end
+    function real:Setup() end
+    function real:Subscribe(_, fn) self.press = fn end
+    local c = setmetatable({}, { __index = real, __newindex = function(_, k, v) if real.gone then error("component is gone") end; real[k] = v end })
+    game.components[#game.components + 1] = real
+    return c
+end } end
+ui = strict("ui", { Text = component("text"), Button = component("button"), InputField = component("input"),
+    Hook = strict("Hook", { ONBUTTONPRESSED = 1 }), TextContentVisibilityMode = strict("V", { VISIBLE = 1 }), InputFieldFilterMode = strict("F", { ALPHANUMERIC = 1 }) })
+
+function game.fire(e, payload) handlers[e](payload) end
+
+-- Lets the game run for this many seconds: 50 Logic updates a second, a server tick every 0.6.
+local tick = 0
+function game.run(seconds)
+    for _ = 1, math.floor(seconds * 50) do
+        tick = tick + 1
+        if tick % 50 == 0 then game.clock = game.clock + 1 end
+        game.fire("Logic", { logicTick = tick })
+        if tick % 30 == 0 then game.fire("ServerLogic") end
+    end
+end
+function game.state(new) local old = game.now or 10; game.now = new; game.loggedIn = new == 30; game.fire("GameStateChanged", { oldState = old, newState = new }) end
+function game.login(name, xp) game.name = name; game.xp = { [3] = 1154, [14] = 0 }; for k, v in pairs(xp or {}) do game.xp[k] = v end; game.state(30); game.run(2) end
+function game.gain(skill, n) game.xp[skill] = (game.xp[skill] or 0) + n; game.run(0.6) end
+function game.openPanel() game.closePanel(); game.layer = {}; game.fire("ContentLayerReady", { component = game.layer }) end
+function game.closePanel() for _, c in ipairs(game.components) do c.gone = true end; game.components = {} end
+function game.text() local t = {}; for _, c in ipairs(game.components) do if not c.hidden then t[#t + 1] = c.kind == "button" and "[" .. c.label .. "]" or c.content end end; return table.concat(t, "\n") end
+function game.press(label) for _, c in ipairs(game.components) do if c.label == label and not c.hidden then c.press(c); return end end error("no button " .. label) end
+function game.type(t) for _, c in ipairs(game.components) do if c.kind == "input" then c.content = t end end end
+
+-- Starts the plugin, as turning it on or reloading it does.
+function game.start()
+    os.time = function() return game.clock end
+    for m in pairs(package.loaded) do if ({ settings = 1, json = 1, tracker = 1, store = 1, website = 1, panel = 1, main = 1 })[m] then package.loaded[m] = nil end end
+    game.requests, handlers = {}, {}
+    require("main")
+end
+function game.reset() game.db = {}; game.permission = true; game.server = nil; game.now = 10; game.loggedIn = false; game.closePanel(); game.start() end
+return game
