@@ -1,16 +1,15 @@
 -- What the plugin keeps on this computer: the login of each linked character, and
--- the sessions the website does not have yet. The game keeps one store for all
+-- the sessions and kills the website does not have yet. The game keeps one store for all
 -- characters on a computer, so every entry has the character's name in it.
-local settings = require("settings")
-
 local store = {}
 
 local function tokenKey(name)
     return "token:" .. name:lower()
 end
 
-local function sessionPrefix(name)
-    return "session:" .. name:lower() .. ":"
+-- kind is "session" or "kill".
+local function prefixOf(kind, name)
+    return kind .. ":" .. name:lower() .. ":"
 end
 
 function store.token(name)
@@ -49,19 +48,19 @@ function store.pack(session, now)
     }
 end
 
-function store.save(name, saved)
-    PersistentDB:SetStructuredData(sessionPrefix(name) .. saved.key, saved)
+function store.save(kind, name, saved)
+    PersistentDB:SetStructuredData(prefixOf(kind, name) .. saved.key, saved)
 end
 
-function store.remove(name, saved)
-    PersistentDB:Delete(sessionPrefix(name) .. saved.key)
+function store.remove(kind, name, saved)
+    PersistentDB:Delete(prefixOf(kind, name) .. saved.key)
 end
 
--- All saved sessions of a character, oldest first. More than the maximum are dropped.
-function store.sessions(name)
-    local prefix, list = sessionPrefix(name), {}
+-- All saved sessions or kills of a character, oldest first. More than the maximum are dropped.
+function store.list(kind, name, maximum)
+    local prefix, list = prefixOf(kind, name), {}
     PersistentDB:IterateEntries(function(key, value)
-        if key:sub(1, #prefix) == prefix and type(value) == "table" and value.key and value.skills then
+        if key:sub(1, #prefix) == prefix and type(value) == "table" and value.key and value.endedAt then
             list[#list + 1] = value
         end
         return false -- keep looking
@@ -72,8 +71,8 @@ function store.sessions(name)
         end
         return a.key < b.key
     end)
-    while #list > settings.maxSaved do
-        store.remove(name, table.remove(list, 1))
+    while #list > maximum do
+        store.remove(kind, name, table.remove(list, 1))
     end
     return list
 end

@@ -12,7 +12,8 @@ function Tracker.new()
     }, Tracker)
 end
 
-local function newKey()
+-- A name for a session or a kill that no other one has.
+function Tracker.newKey()
     local key = {}
     for i = 1, 24 do
         key[i] = string.format("%x", math.random(0, 15))
@@ -40,7 +41,7 @@ function Tracker:update(skill, xp, now)
         ended = self:finish()
     end
     if not self.session then
-        self.session = { key = newKey(), start = now, last = now, active = 0, gained = 0, skills = {} }
+        self.session = { key = Tracker.newKey(), start = now, last = now, active = 0, gained = 0, skills = {} }
     end
 
     local session = self.session

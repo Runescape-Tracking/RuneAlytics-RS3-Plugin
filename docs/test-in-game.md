@@ -23,6 +23,10 @@ Plugins that are not approved yet only run on Jagex's test worlds. Nothing you d
 | Open runealytics.com/rs3/plugin while playing | show your character as "Online now" |
 | Log out to the lobby, with that page still open | change to "Last seen" by itself |
 | Gain XP with your RS3 profile open on runealytics.com | float up as a green "+XP" within 10 seconds |
+| Kill a monster that leaves something on the ground | show the kill, the monster and exactly those items under Loot on your RS3 profile, within 15 seconds |
+| Drop an item from your backpack next to a monster while killing it | not count that item |
+| Kill a monster next to another player who kills too | show only your own drops |
+| Leave drops on the ground, change worlds or log in again there | not count them again |
 | Look at Quests on your RS3 profile, 3 minutes after logging in | show the same finished quests, quest points and achievements as the game |
 | Log out to the lobby and back in | not count your existing XP as a gain |
 | Close and open the panel | keep counting |

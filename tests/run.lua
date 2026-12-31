@@ -64,7 +64,7 @@ test("linking sends the code and the name, and saves the login for that characte
     game.openPanel(); game.type(" abcd2345 "); game.press("Link")
     local r = game.requests[1]
     is(r.base .. r.path, "https://runealytics.com/api/rs3/plugin/link")
-    is(r.body, '{"name":"Iron Bob","verification_code":"ABCD2345","version":"0.4.0"}')
+    is(r.body, '{"name":"Iron Bob","verification_code":"ABCD2345","version":"0.5.0"}')
     is(game.db["token:iron bob"], "secret")
     has(game.text(), "Linked (testing)"); has(game.text(), "[Unlink]"); hasNot(game.text(), "[Link]")
 end)
@@ -154,10 +154,10 @@ test("a linked character is online while playing, and offline right after loggin
     game.login("Zezima", { [MINING] = 50000 }); game.run(300); is(#game.beats, 0) -- not linked
     link(); game.run(1); is(#game.beats, 1)
     is(game.beats[1].path, "/api/rs3/plugin/heartbeat"); is(game.beats[1].headers.Authorization, "Bearer secretZezima")
-    is(game.beats[1].body, '{"online":true,"version":"0.4.0"}')
+    is(game.beats[1].body, '{"online":true,"version":"0.5.0"}')
     game.run(600); is(#game.beats, 11); is(#game.requests, 0) -- without gaining any XP
     game.state(37); game.state(40); game.state(30); game.run(5); is(#game.beats, 11) -- another world
-    game.state(20); is(#game.beats, 12); is(game.beats[12].body, '{"online":false,"version":"0.4.0"}')
+    game.state(20); is(#game.beats, 12); is(game.beats[12].body, '{"online":false,"version":"0.5.0"}')
     game.run(300); is(#game.beats, 12)
     game.state(30); game.run(2); is(#game.beats, 13); has(game.beats[13].body, '"online":true')
     game.permission = false; game.run(300); is(#game.beats, 13)
@@ -186,9 +186,46 @@ test("quests and achievements are sent once, and again when they change", functi
     link(); game.run(300); is(#game.journals, 1)
     is(game.journals[1].path, "/api/rs3/plugin/progress"); is(game.journals[1].headers.Authorization, "Bearer secretZezima")
     is(game.journals[1].body, '{"achievements":{"done":1,"score":10,"total":2},"quests":{"Q_COOK":{"difficulty":1,"members":true,"name":"Cook","points":2,"state":2},'
-        .. '"Q_DUCK":{"difficulty":1,"members":true,"name":"Duck","points":2,"state":1},"Q_LAST":{"difficulty":1,"members":true,"name":"Last","points":2,"state":0}},"test":true,"version":"0.4.0"}')
+        .. '"Q_DUCK":{"difficulty":1,"members":true,"name":"Duck","points":2,"state":1},"Q_LAST":{"difficulty":1,"members":true,"name":"Last","points":2,"state":0}},"test":true,"version":"0.5.0"}')
     game.run(600); is(#game.journals, 1)
     game.quests[200].hasFinishedQuest = true; game.run(130); is(#game.journals, 2); has(game.journals[2].body, '"name":"Duck","points":2,"state":2')
+end)
+
+local function kills() local n, last = 0, ""; for k, v in pairs(game.db) do if k:find("^kill:") then n = n + 1; last = v end end; return n, last end
+
+test("a drop is matched with the NPC that is gone, and sent once", function()
+    game.login("Zezima"); link(); game.run(10)
+    game.drop(526, "Bones", 1, 101, 100); game.npcGone("<col=ff>Goblin", 1769, 100, 100); game.npcGone("Rat", 7, 104, 100)
+    game.run(0.6); game.drop(995, "Coins", 30, 100, 100); game.more(995, "Coins", 30, 45, 100, 100); game.run(10)
+    is(#game.loot, 1); is(game.loot[1].path, "/api/rs3/plugin/loot"); is(kills(), 0)
+    local body = game.loot[1].body:gsub('"%x+":{"ago"', '"KEY":{"ago"')
+    is(body, '{"kills":{"KEY":{"ago":0,"items":{"526":{"count":1,"name":"Bones"},"995":{"count":45,"name":"Coins"}},"npc":"Goblin","npcId":1769}},"test":true,"version":"0.5.0"}')
+    game.run(120); is(#game.loot, 1)
+end)
+
+test("what is not a drop of yours is left out", function()
+    game.login("Zezima"); link(); game.run(10)
+    game.npcGone("Goblin", 1, 100, 100); game.drop(526, "Bones", 1, 100, 100, true); game.run(10)          -- somebody else's
+    game.drop(526, "Bones", 1, 100, 100); game.run(10)                                                      -- nothing died
+    game.npcGone("Goblin", 1, 100, 100); game.drop(526, "Bones", 1, 120, 100); game.run(10)                -- far away
+    game.carry({ 1511, "Logs", 1 }, { 995, "Coins", 50 }); game.run(5)                                      -- dropped by the player
+    game.carry({ 995, "Coins", 50 }); game.npcGone("Goblin", 1, 100, 100); game.drop(1511, "Logs", 1, 100, 100); game.run(10)
+    is(#game.loot, 0); is(kills(), 0)
+    game.npcGone("Goblin", 1, 100, 100); game.state(37); game.state(30); game.drop(526, "Bones", 1, 100, 100); game.run(10) -- another world
+    is(kills(), 0)
+    game.npcGone("Goblin", 1, 100, 100); game.drop(1511, "Logs", 1, 100, 100); game.run(10); is(#game.loot, 1) -- a real one again
+end)
+
+test("kills wait on this computer until the website has them", function()
+    game.login("Zezima"); game.run(10)
+    for _ = 1, 25 do game.npcGone("Goblin", 1, 100, 100); game.drop(526, "Bones", 1, 100, 100); game.run(10) end
+    is(kills(), 25); is(#game.loot, 0)
+    game.start(); game.login("Zezima"); link()
+    game.lootServer = answer(500); game.run(30); is(#game.loot, 1); is(kills(), 25)
+    local first = game.loot[1].body
+    game.lootServer = answer(200); game.run(300); is(kills(), 0); is(#game.loot, 3)
+    is(select(2, first:gsub('"npc"', "")), 20); is(select(2, game.loot[3].body:gsub('"npc"', "")), 5)
+    has(first, '"ago":2')
 end)
 
 test("unlinking in the game tells the website and forgets the login", function()
@@ -236,7 +273,7 @@ test("in every window everything fits, nothing overlaps, and a bigger one shows 
     for s = 0, 9 do game.gain(s, 700 - s) end; game.run(90)
     for _, size in ipairs({ { 200, 250 }, { 260, 420 }, { 400, 700 } }) do
         game.width, game.height = size[1], size[2]; game.permission = true; game.server = nil; game.db["token:zezima"] = nil; require("website").message = nil; game.run(200)
-        game.openPanel(); check("not linked"); has(game.text(), "[Link]"); has(game.text(), "[New session]"); has(game.text(), "Get your code"); has(game.text(), " 0.4.0")
+        game.openPanel(); check("not linked"); has(game.text(), "[Link]"); has(game.text(), "[New session]"); has(game.text(), "Get your code"); has(game.text(), " 0.5.0")
         game.server = answer(403, '{"ok":false,"message":"That code is wrong or too old. Get a new one on runealytics.com."}'); game.type("WRONG222"); game.press("Link"); check("wrong code")
         link(); game.openPanel(); check("linked"); has(game.text(), "[New session] [Unlink]")
         assert(rows() >= (size[2] == 250 and 2 or 7), "skills shown: " .. rows())

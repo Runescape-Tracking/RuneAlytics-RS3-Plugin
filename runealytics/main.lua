@@ -1,8 +1,9 @@
--- RuneAlytics for RuneScape: tracks the XP you gain, and can save your sessions on
--- runealytics.com. The tracker works without the website.
+-- RuneAlytics for RuneScape: tracks the XP you gain, and can save your sessions and
+-- drops on runealytics.com. The tracker works without the website.
 --
 --   settings.lua  every number the plugin uses
 --   tracker.lua   turns XP into sessions
+--   loot.lua      finds out which drops are yours, and from what
 --   journal.lua   reads quests and achievements
 --   store.lua     what is kept on this computer
 --   website.lua   everything that is sent to runealytics.com
@@ -11,6 +12,7 @@ local settings = require("settings")
 local Tracker = require("tracker")
 local store = require("store")
 local website = require("website")
+local loot = require("loot")
 local journal = require("journal")
 local json = require("json")
 local panel = require("panel")
@@ -39,6 +41,9 @@ local changed = false    -- the running session has XP that is not saved yet
 local unsent = false     -- the running session has XP that is not sent yet
 local lastSave, lastSend = 0, 0
 local lastHeartbeat = nil -- when the website last heard that "name" is playing; nil when it is not
+local kills = {}          -- kills with a drop that the website does not have yet
+local lastKills = 0       -- when kills were sent last
+local quietUntil = 0      -- no drops are looked for before this moment
 local journalAt = 0       -- when the next round of quests and achievements starts
 local journalNew = nil    -- quests and achievements the website does not have yet
 local journalSent = nil   -- the last ones it has, as text
@@ -56,7 +61,7 @@ end
 
 local function saveRunning()
     if name and changed and tracker.session then
-        store.save(name, store.pack(tracker.session, now))
+        store.save("session", name, store.pack(tracker.session, now))
         changed = false
     end
     lastSave = now
@@ -66,10 +71,10 @@ end
 local function keep(session)
     if name and session then
         local packed = store.pack(session, now)
-        store.save(name, packed)
+        store.save("session", name, packed)
         saved[#saved + 1] = packed
         while #saved > settings.maxSaved do
-            store.remove(name, table.remove(saved, 1))
+            store.remove("session", name, table.remove(saved, 1))
         end
     end
     changed, unsent = false, false
@@ -97,7 +102,9 @@ local function switchCharacter(newName)
     website.message = nil
     journal.reset()
     journalAt, journalNew, journalSent = 0, nil, nil
-    saved = store.sessions(name)
+    loot.reset()
+    saved = store.list("session", name, settings.maxSaved)
+    kills = store.list("kill", name, settings.maxKills)
 end
 
 local function readXp()
@@ -114,6 +121,48 @@ local function readXp()
             changed, unsent = true, true
         end
     end
+end
+
+-- Kills are kept without a link too, so that they are there once the player links.
+local function readLoot()
+    for _, kill in ipairs(loot.step(now)) do
+        kill.key = Tracker.newKey()
+        kill.endedAt = store.clock() or 0
+        store.save("kill", name, kill)
+        kills[#kills + 1] = kill
+        while #kills > settings.maxKills do
+            store.remove("kill", name, table.remove(kills, 1))
+        end
+    end
+end
+
+local function sendKills(owner)
+    local clock = store.clock()
+    local body = { kills = {}, test = settings.testWorld, version = settings.version }
+    local sent = {}
+    for i = 1, math.min(#kills, settings.killsAtOnce) do
+        local kill = kills[i]
+        sent[kill.key] = kill
+        body.kills[kill.key] = {
+            npc = kill.npc, npcId = kill.npcId, items = kill.items,
+            ago = clock and kill.endedAt > 0 and math.max(0, clock - kill.endedAt) or 0,
+        }
+    end
+    lastKills = now
+    website.sendTo("loot", owner, body, now, function(done)
+        if not done then
+            return
+        end
+        for _, kill in pairs(sent) do
+            store.remove("kill", owner, kill)
+        end
+        -- The player may have switched character in the meantime.
+        for i = #kills, 1, -1 do
+            if sent[kills[i].key] then
+                table.remove(kills, i)
+            end
+        end
+    end)
 end
 
 -- Only for a linked character: nothing else uses it.
@@ -133,7 +182,7 @@ local function readJournal()
 end
 
 -- Sends one thing: first the sessions that ended, then the one that is running, then
--- quests and achievements.
+-- drops, then quests and achievements.
 local function sendNext()
     if not name or not website.canSend(name, now) then
         return
@@ -143,7 +192,7 @@ local function sendNext()
         local first = saved[1]
         website.send(owner, first, now, function(done)
             if done then
-                store.remove(owner, first)
+                store.remove("session", owner, first)
                 -- The player may have switched character in the meantime.
                 if saved[1] == first then
                     table.remove(saved, 1)
@@ -158,9 +207,11 @@ local function sendNext()
                 unsent = true
             end
         end)
+    elseif kills[1] and now - lastKills >= settings.sendEvery then
+        sendKills(owner)
     elseif journalNew then
         local body = journalNew
-        website.sendJournal(owner, body, now, function(done)
+        website.sendTo("progress", owner, body, now, function(done)
             if done and journalNew == body then
                 journalSent, journalNew = json.encode(body), nil
             end
@@ -250,6 +301,7 @@ Event.ServerLogic.Subscribe("runealyticsXp", function()
         switchCharacter(current)
     end
     readXp()
+    readLoot()
     if now - lastSave >= settings.saveEvery then
         saveRunning()
     end
@@ -258,12 +310,46 @@ Event.ServerLogic.Subscribe("runealyticsXp", function()
     sendNext()
 end)
 
+-- Right after arriving somewhere, everything in sight appears at once. Those are not drops.
+local function looting()
+    return inGame and now >= quietUntil
+end
+
+Event.NPCEntityRemoved.Subscribe("runealyticsNpc", function(event)
+    if looting() then
+        loot.npcGone(event.npcEntity, now)
+    end
+end)
+
+Event.ObjStackEntityAdded.Subscribe("runealyticsDrop", function(event)
+    if looting() then
+        loot.appeared(event.objStackEntity, event.objType, event.count, event.isOwner, now)
+    end
+end)
+
+Event.ObjStackEntityChanged.Subscribe("runealyticsDrops", function(event)
+    if looting() then
+        loot.appeared(event.objStackEntity, event.objType, event.newCount - event.oldCount, event.isOwner, now)
+    end
+end)
+
+Event.InventoryUpdated.Subscribe("runealyticsBackpack", function(event)
+    if event.inv.id == config.Inv.INV.id then
+        local inventory = Inventory.Find(config.Inv.INV)
+        if inventory and inventory.isValid then
+            loot.backpackChanged(inventory, now)
+        end
+    end
+end)
+
 Event.GameStateChanged.Subscribe("runealyticsState", function(event)
     -- Switching worlds or a short connection loss is not logging out.
     inGame = event.newState ~= GameState.LOGINSCREEN and event.newState ~= GameState.LOBBY
     if not inGame then
         stopHeartbeat()
     end
+    loot.reset()
+    quietUntil = now + 2 * settings.lootWait
     if event.newState ~= GameState.GAME and event.newState ~= GameState.LOADING then
         saveRunning()
         -- XP gained while away is not part of the session.

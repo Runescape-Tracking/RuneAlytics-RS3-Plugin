@@ -1,6 +1,6 @@
 -- A stand-in for the game, written from developer.runescape.com/rs. It has only what
 -- the plugin uses, and fails loudly when the plugin uses something undocumented.
-local game = { name = "Zezima", loggedIn = false, xp = {}, permission = true, db = {}, beats = {}, journals = {}, quests = {}, achievements = {}, clock = 1800000000, requests = {}, components = {}, width = 200, height = 250 }
+local game = { name = "Zezima", loggedIn = false, xp = {}, permission = true, db = {}, beats = {}, journals = {}, loot = {}, bag = {}, quests = {}, achievements = {}, clock = 1800000000, requests = {}, components = {}, width = 200, height = 250 }
 
 local function strict(label, t)
     return setmetatable(t, { __index = function(_, k) error(label .. "." .. tostring(k) .. " is not in the documentation", 2) end })
@@ -52,6 +52,7 @@ HTTPRequest = strict("HTTPRequest", { new = function(base, path)
         -- Heartbeats apart, so that every other test counts only what it is about.
         if path:find("heartbeat", 1, true) then game.beats[#game.beats + 1] = self; if game.heart then game.heart(self) end; return end
         if path:find("progress", 1, true) then game.journals[#game.journals + 1] = self; answerOk(self); return end
+        if path:find("loot", 1, true) then game.loot[#game.loot + 1] = self; if game.lootServer then game.lootServer(self) else answerOk(self) end; return end
         game.requests[#game.requests + 1] = self
         if game.server then game.server(self) end end
     return r
@@ -59,7 +60,7 @@ end })
 
 local handlers = {}
 Event = setmetatable({}, { __index = function(_, e)
-    assert(({ Logic = 1, ServerLogic = 1, GameStateChanged = 1, ContentLayerReady = 1 })[e], e .. " is not a known event")
+    assert(({ Logic = 1, ServerLogic = 1, NPCEntityRemoved = 1, ObjStackEntityAdded = 1, ObjStackEntityChanged = 1, InventoryUpdated = 1, GameStateChanged = 1, ContentLayerReady = 1 })[e], e .. " is not a known event")
     return { Subscribe = function(_, fn) handlers[e] = fn end }
 end })
 
@@ -84,7 +85,13 @@ local function numbered(list, fields) return { FromID = function(n)
     local e = game[list][n]; if not e then error("no config " .. n) end
     return setmetatable({}, { __index = function(_, k) assert(fields[k], list .. " have no " .. k); return e[k] end })
 end } end
-config = strict("config", { Quest = numbered("quests", { name = 1, configName = 1, deprecated = 1, type = 1, questPoints = 1, difficulty = 1, isMembers = 1, hasStartedQuest = 1, hasFinishedQuest = 1 }),
+Inventory = strict("Inventory", { Find = function(inv) assert(inv.id == 93); return strict("Inv", { isValid = true, GetSlots = function()
+    local slots = {}
+    for _, e in ipairs(game.bag) do slots[#slots + 1] = { obj = strict("Obj", { id = e[1], name = e[2] }), count = e[3] } end
+    slots[#slots + 1] = { count = 0 }
+    return slots
+end }) end })
+config = strict("config", { Inv = strict("config.Inv", { INV = { id = 93 } }), Quest = numbered("quests", { name = 1, configName = 1, deprecated = 1, type = 1, questPoints = 1, difficulty = 1, isMembers = 1, hasStartedQuest = 1, hasFinishedQuest = 1 }),
     Achievement = numbered("achievements", { name = 1, configName = 1, progress = 1, runeScore = 1 }), Font = strict("Font", { MUSEO_SANS_15PT_REGULAR = { GetStringLineCount = function(_, t, width)
     local lines, used = 1, 0
     for word in t:gmatch("%S+") do
@@ -113,6 +120,11 @@ function game.login(name, xp) game.name = name; game.xp = { [3] = 1154, [14] = 0
 function game.gain(skill, n) game.xp[skill] = (game.xp[skill] or 0) + n; game.run(0.6) end
 function game.openPanel() game.closePanel(); game.layer = { width = game.width, height = game.height }; game.fire("ContentLayerReady", { component = game.layer }) end
 function game.closePanel() for _, c in ipairs(game.components) do c.gone = true end; game.components = {} end
+local function tile(x, z) return strict("CoordGrid", { x = x, z = z, level = 0 }) end
+function game.npcGone(name, id, x, z) game.fire("NPCEntityRemoved", { npcEntity = strict("NPCEntity", { displayName = name, configID = id, coordGrid = tile(x, z) }) }) end
+function game.drop(id, name, count, x, z, other) game.fire("ObjStackEntityAdded", { objStackEntity = strict("ObjStackEntity", { coordGrid = tile(x, z) }), objType = strict("Obj", { id = id, name = name }), count = count, isOwner = not other }) end
+function game.more(id, name, old, new, x, z) game.fire("ObjStackEntityChanged", { objStackEntity = strict("ObjStackEntity", { coordGrid = tile(x, z) }), objType = strict("Obj", { id = id, name = name }), oldCount = old, newCount = new, isOwner = true }) end
+function game.carry(...) game.bag = { ... }; game.fire("InventoryUpdated", { inv = { id = 93 }, slotsUpdated = { 1 } }) end
 -- What the player reads, one row per line.
 function game.text()
     local rows = {}
@@ -131,9 +143,9 @@ function game.type(t) for _, c in ipairs(game.components) do if c.kind == "input
 -- Starts the plugin, as turning it on or reloading it does.
 function game.start()
     os.time = function() return game.clock end
-    for m in pairs(package.loaded) do if ({ settings = 1, json = 1, journal = 1, tracker = 1, store = 1, website = 1, panel = 1, main = 1 })[m] then package.loaded[m] = nil end end
-    game.requests, game.beats, game.journals, handlers = {}, {}, {}, {}
+    for m in pairs(package.loaded) do if ({ settings = 1, loot = 1, json = 1, journal = 1, tracker = 1, store = 1, website = 1, panel = 1, main = 1 })[m] then package.loaded[m] = nil end end
+    game.requests, game.beats, game.journals, game.loot, handlers = {}, {}, {}, {}, {}
     require("main")
 end
-function game.reset() game.db = {}; game.permission = true; game.quests, game.achievements = {}, {}; game.server = nil; game.heart = nil; game.now = 10; game.loggedIn = false; game.closePanel(); game.start() end
+function game.reset() game.db = {}; game.permission = true; game.quests, game.achievements = {}, {}; game.server = nil; game.lootServer = nil; game.bag = {}; game.heart = nil; game.now = 10; game.loggedIn = false; game.closePanel(); game.start() end
 return game

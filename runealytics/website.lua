@@ -1,7 +1,7 @@
 -- Everything that goes to runealytics.com, and nothing else does: linking a
--- character with a code, its XP sessions, its quests and achievements, whether it
--- is playing, and unlinking. Nothing is sent before
--- the player links, and only while the player allows web access.
+-- character with a code, its XP sessions, its drops, its quests and achievements,
+-- whether it is playing, and unlinking. Nothing is sent before the player links, and
+-- only while the player allows web access.
 local settings = require("settings")
 local json = require("json")
 local store = require("store")
@@ -138,13 +138,16 @@ function website.send(name, saved, now, onDone)
     end)
 end
 
--- Sends quests and achievements. onDone is called with true once the website has them.
-function website.sendJournal(name, body, now, onDone)
-    post("progress", store.token(name), body, now, function(status, answer)
+-- Sends kills to "loot", or quests and achievements to "progress". onDone is called
+-- like that of a session.
+function website.sendTo(path, name, body, now, onDone)
+    post(path, store.token(name), body, now, function(status, answer)
         if status == 401 then
             store.setToken(name, nil)
             website.message = json.field(answer, "message")
-        elseif status ~= 200 and status ~= 422 then
+        elseif status == 200 or status == 422 then
+            website.retryWait = settings.retryFirst
+        else
             website.retryAt = now + website.retryWait
             website.retryWait = math.min(website.retryWait * 2, settings.retryMax)
         end
